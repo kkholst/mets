@@ -5,7 +5,9 @@
 ##' extended to competing risks and recurrent events. The results are almost equivalent 
 ##' to the \code{speffSurv} function of the \code{speff2trial} package in the survival case. 
 ##' A dynamic censoring augmentation regression is also computed to gain additional 
-##' efficiency from the censoring augmentation. The function handles two-stage 
+##' efficiency from the censoring augmentation. The dynamic censoring augmentation is
+##' done for all strata of censoring model, and default is to use a censoring model that depends on 
+##' treatment. The function handles two-stage 
 ##' randomizations and recurrent events (start,stop) with cluster structure.
 ##' 
 ##' The method improves the efficiency of the log-rank test by utilizing auxiliary 
@@ -62,6 +64,7 @@
 ##' 
 ##' out <- phreg_rct(Surv(time,status)~Z.f,data=data,augmentR0=~X,augmentC=~factor(Z):X)
 ##' summary(out)
+##' 
 ##' @export
 phreg_rct <- function(formula,data,cause=1,cens.code=0,
      typesR=c("R0","R1","R01"),typesC=c("C","dynC"),weights=NULL,
