@@ -413,12 +413,12 @@ summary.WA <- function(object,type="p",augtype=NULL,...) {# {{{
 
 rmst <- estimate(object$RAW$rmst)
 rmst.test <- estimate(rmst,f=rbind(c(1,-1)))
-rmst.log <- estimate(rmst,function(p) log(p))
+rmst.log <- estimate(rmst,function(p) structure(log(p), grad=1/p))
 rmst.test.log <- estimate(rmst.log,f=rbind(c(1,-1)))
 
 meanNtD <- estimate(object$RAW$meanN)
 meanNtD.test <- estimate(meanNtD,f=rbind(c(1,-1)))
-meanNtD.log <- estimate(meanNtD,function(p) log(p))
+meanNtD.log <- estimate(meanNtD,function(p) structure(log(p), grad=1/p))
 meanNtD.test.log <- estimate(meanNtD.log,f=rbind(c(1,-1)))
 
 eer <- estimate(object$RAW$ratio.means)
@@ -435,7 +435,7 @@ ee <- estimate(coef=object$ET$riskDRC$coef,vcov=object$ET$riskDRC$var)
 eed <- estimate(ee,f=rbind(c(1,-1)))
 eer.log <- object$RAW$ratio.means.log
 eedr.log <- estimate(eer.log,f=rbind(c(1,-1)))
-eelog <-  estimate(ee,function(p) log(p))
+eelog <-  estimate(ee,function(p) structure(log(p), grad=1/p))
 eedlog <- estimate(eelog,f=rbind(c(1,-1)))
 
 res <- list(rmst=rmst,rmst.test=rmst.test,meanNtD=meanNtD,meanNtD.test=meanNtD.test,

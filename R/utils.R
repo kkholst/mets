@@ -1,3 +1,12 @@
+
+Dlogdiff <- function(p) {
+  Df <- matrix(0, ncol=length(p), nrow=length(p)-1)
+  Df[, 1] <- -1/p[1]
+  for (i in seq_len(length(p)-1)) Df[i, i+1] <- 1/p[i+1]
+  Df
+}
+logdiff <- function(p) structure(log(p[-1])-log(p[1]), grad=Dlogdiff(p))
+
 ###{{{ RoundMat
 
 RoundMat <- function(cc,digits = max(3, getOption("digits") - 2),na=TRUE,...) {
