@@ -149,7 +149,7 @@ if (inherits(x,"cifreg") | inherits(x,"recreg")) {
   out <- estimate(coef=Grisk,vcov=vv,labels=paste("risk",Alevels,sep=""))
   ed  <- estimate(coef=Grisk,vcov=vv,f=function(p) (p[-1])-(p[1]))
   ## log(p[-1]/p[1]) needs all risks > 0
-  rd  <- safe.estimate.f(Grisk,vv,function(p) log(p[-1]/p[1]),
+  rd  <- safe.estimate.f(Grisk,vv, logdiff,
                          check=Grisk,template=ed,what="risk ratio")
   out <- list(risk.iid=risk.iid,risk=out,difference=ed,ratio=rd,vcov=vv)
 } else if (inherits(x,"phreg"))  {
@@ -158,9 +158,9 @@ if (inherits(x,"cifreg") | inherits(x,"recreg")) {
   ed   <- estimate(coef=Grisk,vcov=vv,f=function(p) (1-p[-1])-(1-p[1]))
   ssd  <- estimate(coef=Grisk,vcov=vv,f=function(p) p[-1]-p[1])
   ## risk ratio needs risk=1-S > 0, survival ratio needs S > 0
-  rd   <- safe.estimate.f(Grisk,vv,function(p) log((1-p[-1])/(1-p[1])),
+  rd   <- safe.estimate.f(1-Grisk,vv,f=logdiff,
                           check=1-Grisk,template=ed,what="risk ratio")
-  srd  <- safe.estimate.f(Grisk,vv,function(p) log(p[-1]/p[1]),
+  srd  <- safe.estimate.f(Grisk,vv,f=logdiff,
                           check=Grisk,template=ssd,what="survival ratio")
   out <- list(risk.iid=risk.iid,survivalG=sout,risk=out,difference=ed,ratio=rd,
 	    survival.ratio=srd, survival.difference=ssd,vcov=vv)

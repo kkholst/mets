@@ -2051,9 +2051,9 @@ brier_binreg <- function(formula, data, time=NULL,
       e <- lava::estimate(NULL,
                           coef = fit$coef,
                           IC   = iid_corrected * nn,
-                          f    = function(p) structure(log(p), grad=1/p))
+                          f    = function(p) structure(log(p), grad=diag(1/p)))
     } else {
-      e <- estimate(fit, f = function(p) structure(log(p), grad=1/p))
+      e <- estimate(fit, f = function(p) structure(log(p), grad=diag(1/p)))
     }
     list(coef = as.numeric(e$coef),
          se   = as.numeric(diag(vcov(e))^.5),
@@ -3051,7 +3051,7 @@ build_strata_formula <- function(f) {
                            IC   = iid_corrected * nn,
                            f    = log)
     } else {
-      e <- lava::estimate(fit, f = function(p) structure(log(p), grad=1/p))   ## uncorrected IC straight from lm
+      e <- lava::estimate(fit, f = function(p) structure(log(p), grad=diag(1/p)))   ## uncorrected IC straight from lm
     }
     list(coef = as.numeric(e$coef),
          se   = as.numeric(diag(vcov(e))^.5),
