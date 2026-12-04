@@ -1,3 +1,5 @@
+## {{{ recreg.R : 
+
 ##' Recurrent Events Regression with Terminal Event
 ##'
 ##' Fits a Ghosh-Lin IPCW (Inverse Probability of Censoring Weighted) Cox-type model for recurrent events
@@ -75,16 +77,17 @@
 ##' summary(ll2i)
 ##' @aliases marks scalecumhaz GLprediid IIDrecreg 
 ##' @export
-recreg <- function(formula,data,cause=1,death.code=2,cens.code=0,cens.model=~1,weights=NULL,offset=NULL,Gc=NULL,wcomp=NULL,marks=NULL,augmentation.type=c("lindyn.augment","lin.augment"),...)
+recreg <- function(formula,data,cause=1,death.code=2,cens.code=0,cens.model=~1,weights=NULL,offset=NULL,Gc=NULL,wcomp=NULL,marks=NULL,
+		   augmentation.type=c("lindyn.augment","lin.augment"),...)
 { ## {{{
-	cl <- match.call()
-	outi  <- recregBN(formula,data,cause=cause,death.code=death.code,cens.code=cens.code,cens.model=cens.model,weights=weights,offset=offset,Gc=Gc,wcomp=wcomp,marks=marks,...)
-
-	if (!is.null(outi$lindyn.augment)) {
-		outA  <- recregBN(formula,data,cause=cause,death.code=death.code,cens.code=cens.code,cens.model=cens.model,weights=weights,offset=offset,Gc=Gc,wcomp=wcomp,marks=marks,augmentation=outi[[augmentation.type[1]]],...)
-		outi <- outA
+	cl <- match.call() 
+	outi <- recregBN(formula,data,cause=cause,death.code=death.code,cens.code=cens.code,cens.model=cens.model,weights=weights,
+					    offset=offset,Gc=Gc,wcomp=wcomp,marks=marks,...)
+	aug <- outi[[augmentation.type[1]]]
+	if (!is.null(aug)) {
+		outi <- recregBN(formula,data,cause=cause,death.code=death.code,cens.code=cens.code,cens.model=cens.model,weights=weights,
+				 offset=offset,Gc=Gc,wcomp=wcomp,marks=marks,augmentation=aug,...)
 	}
-
 	outi$call <- cl
 	return(outi)
 } ## }}}
@@ -152,7 +155,7 @@ cl <- match.call()
 
 recregN01 <- function(data,X,entry,exit,status,id=NULL,strata=NULL,offset=NULL,weights=NULL,
 		      strata.name=NULL,beta,stderr=1,method="NR",no.opt=FALSE,propodds=NULL,zero.remove=1,
-		      case.weights=NULL,cause=1,death.code=2,cens.code=0,Gc=NULL,cens.model=~+1,augmentation=NULL,
+		      case.weights=NULL,cause=1,death.code=2,cens.code=0,Gc=NULL,cens.model=~+1,augmentation=NULL,augment.cond=FALSE,
 		      cox.prep=TRUE,wcomp=NULL,augment.model=NULL,adm.cens.time=NULL,ftime.augment=NULL,twostage=FALSE,
 		      timedir.score=FALSE,
 		      ...) { ## {{{
@@ -292,7 +295,11 @@ recregN01 <- function(data,X,entry,exit,status,id=NULL,strata=NULL,offset=NULL,w
 		Zcallo[,6] <- 2
 		Zcall <- rbind(Zcall,Zcallo)
 		Zcall <- cbind(Zcall,rbind(XXA,XXA[other,,drop=FALSE]))
-	} ## }}}
+	} else  {
+		Zcall <- cbind(Zcall,XXA)
+	}
+	## }}} 
+
 
 	stat1 <- 1*(status %in% cause)
 	xx2 <- .Call("FastCoxPrepStrata",entry,exit,stat1,X,id,trunc,strata,weights,offset,Zcall,case.weights,PACKAGE="mets")
@@ -423,6 +430,7 @@ recregN01 <- function(data,X,entry,exit,status,id=NULL,strata=NULL,offset=NULL,w
 	} ## }}}
 
 	if (length(jumps)==0) no.opt <- TRUE
+	condX.augment <- iid.augX <- var.augX <- var.noaugX <- NULL
 	opt <- NULL
 	if (p>0) {
 		if (no.opt==FALSE) {
@@ -615,6 +623,7 @@ recregN01 <- function(data,X,entry,exit,status,id=NULL,strata=NULL,offset=NULL,w
 			ftime.gamma <- NULL
 			Gcj <- NULL
 		}  ## }}}
+
 		### end if (p>0)
 	} else {
 		iid.augment <- iid.augment.times <- augment <- augment.times <- NULL 
@@ -647,6 +656,7 @@ recregN01 <- function(data,X,entry,exit,status,id=NULL,strata=NULL,offset=NULL,w
 		UUiid <- nameme(UUiid,name.id)
 		Uiid.augment <- nameme(Uiid.augment,name.id)
 		Uiid.augment.times  <- nameme(Uiid.augment.times,name.id)
+		iid.augX <- nameme(iid.augX,name.id)
 	}
 
 	if (p==0) {beta.s <- NULL; varmc <- NULL;se.coef <- NULL} else se.coef <- diag(varmc)^.5
@@ -671,6 +681,7 @@ recregN01 <- function(data,X,entry,exit,status,id=NULL,strata=NULL,offset=NULL,w
 		    var.augment.iid=var.augment.iid,var.augment.times.iid=var.augment.times.iid,
 		    lin.augment=c(augment),lindyn.augment=c(augment.times),
 		    iid.augment=Uiid.augment,iid.augment.times=Uiid.augment.times,
+		    condX.augment=condX.augment,iid.augX=iid.augX,var.augX=var.augX,var.noaugX=var.noaugX,
 		    gamma=gamma, gamma.times=gammat, time.gammat=time.gammat,ftime.gamma=ftime.gamma,Gcj=Gcj,
 		    adm.cens.time=adm.cens.time,cens.weights=Stime
 		    )
@@ -987,7 +998,7 @@ summary.predictrecreg <- function(object,type=c("cif","cumhaz","surv")[2],...) {
 
 ##' @export
 print.predictrecreg <- function(x,type=c("cif","cumhaz","surv")[2],...) 
-{ ## }}}
+{ ## {{{
  print.predictphreg(x,type=type[1],...)
 } ## }}}
 
@@ -2433,4 +2444,8 @@ print.summary.twostageREC  <- function(x,max.strata=5,...) { ## {{{
 print.twostageREC  <- function(x,...) {
   print(summary(x),...)
 } 
+## }}} end of recreg.R
+
+
+
 

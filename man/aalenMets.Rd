@@ -28,8 +28,8 @@ Fits a fast Lin-Ying additive hazards model with a possibly stratified baseline.
 Robust variance is the default variance estimate in the summary.
 }
 \details{
-Influence functions (IID) follow the numerical order of the given cluster variable.
-Ordering by \code{$id} aligns the IID terms with the dataset order.
+The influence functions (IID decomposition) follow the numerical order of the given cluster variable.
+Ordering the results by `$id` will align the IID terms with the original dataset order.
 }
 \examples{
 data(bmt)
