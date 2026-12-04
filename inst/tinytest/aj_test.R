@@ -129,3 +129,49 @@ test_aj_plots <- function() {
   expect_silent(plot(fit, type = "rmst"))
 }
 test_aj_plots()
+
+## RMST from Aalen-Johansen (survival, two states) versus resmean_phreg
+test_aj_resmean_phreg <- function() {
+  set.seed(101)
+  data(bmt)
+  bmt$time <- bmt$time+runif(nrow(bmt))*0.001
+
+### expected time in the alive state up to 30 is the restricted mean survival time
+  bmt$id <- seq_len(nrow(bmt)); bmt$start <- 0
+  bmt$from <- factor("alive", levels = c("alive", "dead"))
+  bmt$to <- factor(ifelse(bmt$cause != 0, "dead", "alive"), levels = c("alive", "dead"))
+  bmt$dead <- as.numeric(bmt$cause != 0)
+  fs <- aalen_johansen(Event(start, time, dead) ~ trans(from, to) + strata(tcell) + cluster(id),
+                       data = bmt, times = 30)
+  est <- vapply(fs$fits, function(f) f$grid$rmst[1, "alive"], 0)
+  se  <- vapply(fs$fits, function(f) f$grid$se_rmst[1, "alive"], 0)
+
+  out1 <- phreg(Surv(time,cause!=0)~strata(tcell),data=bmt)
+  rm1 <- resmean_phreg(out1,times=30)
+  expect_true( (sum(abs(rm1$intkmtimes[,3] - est))<0.0001) &
+               (sum(abs(rm1$intkmtimes[,4] - se))<0.05) )
+}
+test_aj_resmean_phreg()
+
+## time lost (years lost) from Aalen-Johansen (competing risks) versus cif_yearslost
+test_aj_cif_yearslost <- function() {
+  set.seed(101)
+  data(bmt); bmt$time <- bmt$time+runif(nrow(bmt))*0.001
+
+### expected time in the cause-1 state up to 30 is the integrated cumulative incidence
+  bmt$id <- seq_len(nrow(bmt)); bmt$start <- 0
+  bmt$from <- factor("alive", levels = c("alive", "cause1", "cause2"))
+  bmt$to <- factor(c("alive", "cause1", "cause2")[bmt$cause + 1],
+                   levels = c("alive", "cause1", "cause2"))
+  bmt$status <- as.numeric(bmt$cause != 0)
+  fs <- aalen_johansen(Event(start, time, status) ~ trans(from, to) + strata(tcell) + cluster(id),
+                       data = bmt, times = 30)
+  est <- vapply(fs$fits, function(f) f$grid$rmst[1, "cause1"], 0)
+  se  <- vapply(fs$fits, function(f) f$grid$se_rmst[1, "cause1"], 0)
+
+  ## competing risks years-lost for cause 1
+  rmc1 <- cif_yearslost(Event(time,cause)~strata(tcell),data=bmt,times=30,cause=1)
+  expect_true( (sum(abs(rmc1$intkmtimes[,3] - est))<0.0001) &
+               (sum(abs(rmc1$intkmtimes[,5] - se))<0.05) )
+}
+test_aj_cif_yearslost()
