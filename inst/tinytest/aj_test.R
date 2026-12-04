@@ -1,5 +1,4 @@
 ## Aalen-Johansen estimator with robust variance (tinytest)
-## structure: one test_*() function per block, called directly after its definition
 
 aj_testdata <- function() simulate_illness_death(150, seed = 1)
 aj_formula  <- Event(tstart, tstop, status) ~ trans(from, to) + cluster(id)
