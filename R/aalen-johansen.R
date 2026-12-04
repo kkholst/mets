@@ -1,0 +1,933 @@
+# vim: foldmethod=marker foldlevel=0 foldlevelstart=0
+# aalen-johansen.R : Aalen-Johansen estimator for multistate models with robust (clustered) variance
+# C++ code is in src/aalen-johansen.cpp
+
+# {{{ Aalen-Johansen  (zo to open one fold, zR to open all)
+
+#' @importFrom stats qnorm terms model.frame complete.cases na.pass setNames rexp runif rgamma coef vcov
+#' @importFrom graphics plot plot.new plot.window rect text arrows lines polygon legend par barplot title strwidth strheight
+#' @importFrom grDevices rgb col2rgb hcl.colors rainbow
+#' @importFrom utils tail
+NULL
+
+#' @noRd
+.aj_cols <- function(n) if (getRversion() >= "3.6.0") grDevices::hcl.colors(n, "Set 2") else grDevices::rainbow(n)
+
+# {{{1 simulate_illness_death
+#' Simulate illness-death data in counting-process form
+#'
+#' Three states H (healthy), I (ill), D (dead) with transitions H->I, H->D and I->D with
+#' exponential hazards, independent uniform censoring, and optional cluster-shared gamma
+#' frailty (which makes the process non-Markov and the subjects within a cluster dependent).
+#'
+#' @param n number of subjects.
+#' @param csize subjects per cluster.
+#' @param rates hazards (H->I, H->D, I->D).
+#' @param cens range of the uniform censoring distribution.
+#' @param theta variance of the gamma frailty (0 = no frailty).
+#' @param seed optional random seed.
+#' @return a data.frame with one row per subject-interval and columns
+#'   \code{id, cluster, from, to, tstart, tstop, status} (\code{status = 1}: transition
+#'   \code{from -> to} at \code{tstop}; \code{0}: censored).
+#' @examples
+#' d <- simulate_illness_death(200, seed = 1)
+#' head(d)
+#' @export
+simulate_illness_death <- function(n = 400, csize = 2, rates = c(0.10, 0.05, 0.15),
+                                   cens = c(5, 25), theta = 0, seed = NULL) {
+  if (!is.null(seed)) set.seed(seed)
+  cluster <- rep(seq_len(ceiling(n / csize)), each = csize)[seq_len(n)]
+  z <- if (theta > 0) rgamma(max(cluster), 1 / theta, scale = theta)[cluster] else rep(1, n)
+  t1 <- rexp(n, rates[1] * z); t2 <- rexp(n, rates[2] * z); t3 <- rexp(n, rates[3] * z)
+  C <- runif(n, cens[1], cens[2])
+  first <- pmin(t1, t2); ill <- t1 < t2
+  A <- data.frame(id = 1:n, cluster = cluster, from = "H", to = ifelse(first <= C, ifelse(ill, "I", "D"), "H"),
+                  tstart = 0, tstop = pmin(first, C), status = as.integer(first <= C))
+  tt <- t1 + t3; has <- ill & first <= C
+  B <- data.frame(id = which(has), cluster = cluster[has], from = "I", to = ifelse(tt <= C, "D", "I")[has],
+                  tstart = t1[has], tstop = pmin(tt, C)[has], status = as.integer(tt <= C)[has])
+  d <- rbind(A, B)
+  d$from <- factor(d$from, levels = c("H", "I", "D")); d$to <- factor(d$to, levels = c("H", "I", "D"))
+  d[order(d$id, d$tstart), ]
+}
+# }}}1
+
+# {{{1 MSEvent
+#' Multistate event response
+#'
+#' Combines the counting-process data of a multistate model into one object: each row is an
+#' interval \code{(start, stop]} spent in state \code{from}, ended either by a transition to
+#' \code{to} (\code{status = 1}) or by censoring (\code{status = 0}).
+#'
+#' @param start,stop interval limits (\code{stop > start}).
+#' @param status 1 = transition at \code{stop}, 0 = censored.
+#' @param from state occupied during the interval.
+#' @param to state entered at \code{stop} (ignored when \code{status = 0}).
+#' @param states optional vector giving the state names and their order (the first state is
+#'   the default initial state). For a factor \code{from} its levels are used.
+#' @return an object of class \code{MSEvent}.
+#' @examples
+#' d <- simulate_illness_death(50, seed = 1)
+#' y <- MSEvent(d$tstart, d$tstop, d$status, d$from, d$to)
+#' head(y)
+#' ms_events(y)
+#' @export
+MSEvent <- function(start, stop, status, from, to = NULL, states = NULL) {
+  n <- length(stop)
+  if (length(start) == 1L) start <- rep(start, n)
+  stopifnot(length(start) == n, length(status) == n, length(from) == n)
+  status <- as.integer(as.logical(status))
+  fromv <- as.vector(from)
+  tov   <- if (is.null(to)) fromv else as.vector(to)
+  cens  <- status == 0L | is.na(tov)
+  tov[cens] <- fromv[cens]
+  if (is.null(states))
+    states <- if (is.factor(from)) levels(from)
+              else sort(unique(c(as.character(fromv), as.character(tov))))
+  f  <- match(as.character(fromv), states)
+  tt <- match(as.character(tov),   states)
+  if (anyNA(f) || anyNA(tt)) stop("from/to contain values not in 'states'")
+  if (any(stop <= start, na.rm = TRUE)) warning("rows with stop <= start")
+  if (any(status == 1L & f == tt, na.rm = TRUE))
+    warning("transitions with from == to are ignored by the estimator")
+  structure(cbind(start = as.numeric(start), stop = as.numeric(stop),
+                  status = status, from = f, to = tt),
+            states = states, class = "MSEvent")
+}
+#' @export
+`[.MSEvent` <- function(x, i, j, drop = FALSE) {
+  st <- attr(x, "states"); y <- unclass(x); attr(y, "states") <- NULL
+  if (missing(j)) structure(y[i, , drop = FALSE], states = st, class = "MSEvent")
+  else y[i, j, drop = drop]
+}
+#' @export
+length.MSEvent <- function(x) nrow(unclass(x))
+#' @export
+dim.MSEvent    <- function(x) dim(unclass(x))
+#' @export
+is.na.MSEvent  <- function(x) as.vector(rowSums(is.na(unclass(x))) > 0)
+#' @export
+format.MSEvent <- function(x, ...) {
+  st <- attr(x, "states"); y <- unclass(x)
+  ev <- ifelse(y[, "status"] == 1, paste0(st[y[, "from"]], "->", st[y[, "to"]]), paste0(st[y[, "from"]], "+"))
+  paste0("(", format(y[, "start"]), ",", format(y[, "stop"]), "] ", ev)
+}
+#' @export
+as.character.MSEvent <- function(x, ...) format(x, ...)
+#' @export
+print.MSEvent <- function(x, ...) { print(format(x), quote = FALSE, ...); invisible(x) }
+#' @export
+as.data.frame.MSEvent <- function(x, row.names = NULL, optional = FALSE, ...) {
+  value <- list(x)
+  if (!optional) names(value) <- paste(deparse(substitute(x)), collapse = "")
+  structure(value, row.names = .set_row_names(nrow(unclass(x))), class = "data.frame")
+}
+#' State names of an MSEvent
+#' @param x an \code{MSEvent}.
+#' @export
+ms_states <- function(x) attr(x, "states")
+#' Observed transition counts
+#' @param x an \code{MSEvent}.
+#' @return matrix of counts, rows = from, columns = to.
+#' @export
+ms_events <- function(x) {
+  y <- unclass(x); S <- length(ms_states(x)); e <- y[, "status"] == 1
+  tab <- table(factor(y[e, "from"], 1:S), factor(y[e, "to"], 1:S))
+  matrix(as.integer(tab), S, S, dimnames = list(from = ms_states(x), to = ms_states(x)))
+}
+# }}}1
+
+# {{{1 trans
+#' Transition special for formulas
+#'
+#' Used on the right-hand side of \code{Event(start, stop, status) ~ trans(from, to)}.
+#' @param from,to state before and after the interval (\code{to} may be NA when censored).
+#' @param states optional state names/order (default: levels of \code{from}, otherwise sorted).
+#' @return an object of class \code{trans}.
+#' @export
+trans <- function(from, to, states = NULL) {
+  f <- as.character(from); t <- as.character(to)
+  if (is.null(states))
+    states <- if (is.factor(from)) levels(from) else sort(unique(c(f, t[!is.na(t)])))
+  structure(cbind(from = f, to = t), states = states, class = "trans")
+}
+#' @export
+`[.trans` <- function(x, i, j, drop = FALSE) {
+  st <- attr(x, "states"); y <- unclass(x); attr(y, "states") <- NULL
+  if (missing(j)) structure(y[i, , drop = FALSE], states = st, class = "trans") else y[i, j, drop = drop]
+}
+#' @export
+length.trans <- function(x) nrow(unclass(x))
+#' @export
+dim.trans    <- function(x) dim(unclass(x))
+#' @export
+is.na.trans  <- function(x) is.na(unclass(x)[, "from"])
+#' @export
+as.data.frame.trans <- function(x, row.names = NULL, optional = FALSE, ...) {
+  value <- list(x)
+  if (!optional) names(value) <- paste(deparse(substitute(x)), collapse = "")
+  structure(value, row.names = .set_row_names(nrow(unclass(x))), class = "data.frame")
+}
+# }}}1
+
+# {{{1 internal helpers
+#' @noRd
+ms_prepare <- function(x, cluster) {
+  y <- unclass(x); S <- length(ms_states(x))
+  from <- as.integer(y[, "from"]) - 1L; to <- as.integer(y[, "to"]) - 1L
+  cl <- as.integer(factor(cluster)) - 1L
+  list(cl = cl, from = from, to = to, tstart = y[, "start"], tstop = y[, "stop"],
+       status = as.integer(y[, "status"] == 1 & from != to),
+       S = S, C = max(cl) + 1L, states = ms_states(x), labels = levels(factor(cluster)))
+}
+#' @noRd
+resolve_cluster <- function(id, cluster, data, n) {
+  get <- function(x, what) {
+    if (is.null(x)) return(NULL)
+    if (is.character(x) && length(x) == 1L && !is.null(data)) {
+      if (!x %in% names(data)) stop(what, " '", x, "' not found in data")
+      x <- data[[x]]
+    }
+    if (length(x) != n) stop(what, " must have length ", n)
+    if (anyNA(x)) stop(what, " contains missing values")
+    x
+  }
+  id <- get(id, "id"); cluster <- get(cluster, "cluster")
+  if (!is.null(id) && !is.null(cluster) &&
+      any(tapply(as.character(cluster), id, function(z) length(unique(z))) > 1))
+    warning("some ids belong to several clusters; variance is computed by cluster")
+  list(by = if (!is.null(cluster)) cluster else if (!is.null(id)) id else seq_len(n), id = id, cluster = cluster)
+}
+#' @noRd
+.aj_default_times <- function(tmax, tau) {
+  H <- if (is.finite(tau)) tau else tmax
+  tt <- pretty(c(0, H), n = 5)                    # round times, e.g. 5, 10, 15, 20
+  tt <- tt[tt > 0 & tt <= H]
+  if (is.finite(tau) && !(tau %in% tt)) tt <- c(tt, tau)
+  unique(tt)
+}
+#' @noRd
+.aj_names <- function(states, times, prefix) {
+  g <- expand.grid(state = states, time = times, stringsAsFactors = FALSE)
+  paste0(prefix, "[", g$state, "]@", format(g$time, trim = TRUE))
+}
+# }}}1
+
+# {{{1 .aj_grid: influences, estimates and joint covariance at chosen times
+#' @noRd
+.aj_grid <- function(pp, q0, times, keep.influence = FALSE) {
+  S <- pp$S; C <- pp$C; Tn <- length(times); st <- pp$states
+  r <- aj_ifl_cpp(pp$cl, pp$from, pp$to, pp$tstart, pp$tstop, pp$status, S, C, q0, as.numeric(times))
+  Ifl <- cbind(matrix(r$IP, C, S * Tn), matrix(r$IR, C, S * Tn))      # columns: P(time-major), T(time-major)
+  nmP <- .aj_names(st, times, "P"); nmT <- .aj_names(st, times, "T")
+  colnames(Ifl) <- c(nmP, nmT); rownames(Ifl) <- pp$labels
+  V <- crossprod(Ifl)                                                 # sum over clusters of xi xi'
+  est <- c(as.vector(t(r$P)), as.vector(t(r$T))); names(est) <- c(nmP, nmT)
+  se <- sqrt(pmax(diag(V), 0))
+  mk <- function(v) matrix(v, Tn, S, byrow = TRUE, dimnames = list(times, st))
+  list(times = times, est = est, vcov = V,
+       P = mk(est[nmP]), rmst = mk(est[nmT]), se_P = mk(se[nmP]), se_rmst = mk(se[nmT]),
+       influence = if (keep.influence) Ifl else NULL)
+}
+# }}}1
+
+# {{{1 aj_fit
+#' Aalen-Johansen estimator with robust standard errors (MSEvent interface)
+#'
+#' Estimates the state occupation probabilities \eqn{P(0,t)=Q(0)\prod(I+d\hat A)} and the
+#' expected time spent in each state, \eqn{\int_0^\tau P(0,t)dt}, for a multistate model whose
+#' possible transitions are read off the data. Variances are robust (clustered infinitesimal
+#' jackknife): the influence function of every cluster is summed, squared and added over
+#' clusters. This does not use the Markov assumption in the variance.
+#'
+#' The point estimate costs \eqn{O(n\log n)}. The covariance at the \code{times} grid costs
+#' \eqn{O(n S + m S^3)} per time point (linear in the number of rows \eqn{n}; \eqn{m} = number of
+#' transition times). \code{cov = "all"} propagates the cluster influences at every transition
+#' time, which costs \eqn{O(C m S^2)} (quadratic in \eqn{n}); it is only meant as a reference.
+#'
+#' @param y an \code{\link{MSEvent}}.
+#' @param id,cluster vectors (or column names in \code{data}) identifying subjects and
+#'   clusters. The variance sums influences within \code{cluster} if given, otherwise within
+#'   \code{id}; without either each row is its own cluster.
+#' @param data data used when \code{id}/\code{cluster} are column names.
+#' @param init initial distribution \eqn{Q(0)} (default: everybody in the first state).
+#'   It is treated as known.
+#' @param tau right limit; transition times after \code{tau} are dropped from the output.
+#' @param times times at which \eqn{P(0,t)} and the expected time in state up to \eqn{t} are
+#'   reported with joint covariance. Default: round times from \code{pretty()} up to \code{tau} (or the
+#'   largest transition time).
+#' @param cov \code{"grid"} (default): robust covariance at \code{times}; \code{"all"}: also
+#'   the covariance of \eqn{P(0,t)} at every transition time (slow); \code{"none"}: estimates only.
+#' @param influence keep the cluster influence matrix (clusters x quantities) in the fit?
+#' @param rmst deprecated: times added to \code{times} (the expected time in state is always
+#'   computed at \code{times}).
+#' @return an object of class \code{aalen_johansen} with elements \code{time}, \code{pstate}
+#'   (P(0,t) at the transition times), \code{nrisk}, \code{nevent}, \code{grid} (estimates,
+#'   standard errors and the joint covariance at \code{times}), \code{transitions},
+#'   \code{counts}, and, with \code{cov="all"}, \code{se} and \code{cov}.
+#' @seealso \code{\link{aalen_johansen}}, \code{\link{summary.aalen_johansen}},
+#'   \code{\link{pstate_at}}, \code{\link{rmst_at}}, \code{\link{aj_lincomb}}
+#' @examples
+#' d <- simulate_illness_death(300, seed = 1)
+#' y <- MSEvent(d$tstart, d$tstop, d$status, d$from, d$to)
+#' fit <- aj_fit(y, cluster = d$cluster, times = c(5, 10, 20))
+#' fit
+#' fit$grid$P        # P(0,t) at the chosen times
+#' fit$grid$se_P     # robust standard errors
+#' fit$grid$rmst     # expected time in each state up to t
+#' @export
+aj_fit <- function(y, id = NULL, cluster = NULL, data = NULL, init = NULL, tau = Inf,
+                   times = NULL, cov = c("grid", "all", "none"), influence = FALSE, rmst = NULL) {
+  stopifnot(inherits(y, "MSEvent"))
+  cov <- match.arg(cov)
+  if (!is.null(rmst)) {                       # deprecated alias: both quantities live on the same grid
+    message("'rmst' is deprecated: expected time in state is reported at 'times' (use rmst_at())")
+    times <- sort(unique(c(if (is.null(times)) numeric(0) else times, rmst)))
+  }
+  n  <- length(y)
+  cl <- resolve_cluster(id, cluster, data, n)
+  if (is.null(cl$id) && is.null(cl$cluster) && cov != "none")
+    message("no id/cluster given: each row is treated as its own cluster")
+  pp <- ms_prepare(y, cluster = cl$by)
+  S <- pp$S; st <- pp$states
+  q0 <- numeric(S)
+  if (is.null(init)) q0[1] <- 1
+  else q0 <- if (!is.null(names(init))) as.numeric(init[st]) else as.numeric(init)
+  stopifnot(length(q0) == S, !anyNA(q0), abs(sum(q0) - 1) < 1e-8)
+
+  out <- aj_est_cpp(pp$from, pp$to, pp$tstart, pp$tstop, pp$status, S, q0)
+  tmax <- max(out$time)
+  keep <- out$time <= tau
+  out$time <- out$time[keep]
+  out$pstate <- out$pstate[keep, , drop = FALSE]; out$nrisk <- out$nrisk[keep, , drop = FALSE]
+  out$nevent <- out$nevent[, , keep, drop = FALSE]
+  colnames(out$pstate) <- colnames(out$nrisk) <- st
+  dimnames(out$nevent) <- list(from = st, to = st, NULL)
+
+  if (cov != "none") {
+    if (is.null(times)) times <- .aj_default_times(tmax, tau)
+    times <- sort(unique(as.numeric(times)))
+    if (is.finite(tau) && any(times > tau)) { warning("times beyond tau removed"); times <- times[times <= tau] }
+    out$grid <- .aj_grid(pp, q0, times, influence)
+  }
+  if (cov == "all") {
+    cv <- aj_cov_all_cpp(pp$cl, pp$from, pp$to, pp$tstart, pp$tstop, pp$status, S, pp$C, q0)[, , keep, drop = FALSE]
+    dimnames(cv) <- list(st, st, NULL)
+    out$cov <- cv
+    out$se <- matrix(t(vapply(seq_along(out$time), function(k) sqrt(pmax(diag(cv[, , k]), 0)), numeric(S))),
+                     ncol = S, dimnames = list(NULL, st))
+  }
+  out$q0 <- setNames(q0, st); out$states <- st
+  out$counts <- ms_events(y); out$transitions <- out$counts > 0
+  out$tau <- tau; out$n.rows <- n; out$n.clusters <- pp$C
+  out$cluster.by <- if (!is.null(cl$cluster)) "cluster" else if (!is.null(cl$id)) "id" else "row"
+  out$.pp <- pp
+  class(out) <- "aalen_johansen"
+  out
+}
+# }}}1
+
+# {{{1 generics and formula interface
+#' Aalen-Johansen estimator
+#'
+#' Generic with methods for an \code{\link{MSEvent}} and for a formula
+#' \code{Event(start, stop, status) ~ trans(from, to) + strata(g) + cluster(id)}.
+#' @param x an \code{MSEvent} or a formula.
+#' @param ... passed on to \code{\link{aj_fit}}.
+#' @return \code{aalen_johansen} object (or \code{aalen_johansen_strata} with \code{strata()}).
+#' @examples
+#' d <- simulate_illness_death(300, seed = 1)
+#' fit <- aalen_johansen(Event(tstart, tstop, status) ~ trans(from, to) + cluster(cluster), data = d)
+#' summary(fit)
+#' fs <- aalen_johansen(Event(tstart, tstop, status) ~ trans(from, to) +
+#'                      strata(from) + cluster(cluster), data = d)
+#' @export
+aalen_johansen <- function(x, ...) UseMethod("aalen_johansen")
+#' @export
+aalen_johansen.MSEvent <- function(x, ...) aj_fit(x, ...)
+
+#' Read an Aalen-Johansen formula
+#'
+#' Reads \code{Event(start, stop, status) ~ trans(from, to) + strata(.) + cluster(.)}.
+#' With \code{reader = "builtin"} (default) this is done with \code{terms(specials=)} and
+#' \code{model.frame}, the same pattern as \code{phreg}; \code{trans}, \code{strata} and
+#' \code{cluster} are then defined locally. \code{Event} is taken from the user's environment
+#' (\pkg{timereg}/\pkg{mets}) if available, otherwise a plain 3-column version is used.
+#' Any status different from the censoring code (default 0) is a transition \code{from -> to}.
+#' With \code{reader = "proc_design"} the formula is read with mets' internal \code{proc_design}.
+#' @param formula,data as usual.
+#' @param id optional id vector or column name.
+#' @param reader \code{"builtin"} or \code{"proc_design"}.
+#' @return list with the \code{MSEvent} (\code{y}), \code{strata}, \code{cluster}, \code{id}.
+#' @noRd
+aj_design <- function(formula, data, id = NULL, reader = c("builtin", "proc_design")) {
+  reader <- match.arg(reader)
+  if (reader == "proc_design") {
+    des <- proc_design(formula, data = data, specials = c("cluster", "strata", "trans"), intercept = FALSE)
+    Y <- des$y
+    if (!inherits(Y, c("Event", "Surv"))) stop("Expected a 'Surv' or 'Event'-object")
+    Yu <- unclass(Y)
+    if (ncol(Yu) == 2) { entry <- rep(0, nrow(Yu)); exit <- Yu[, 1]; stat <- Yu[, 2] }
+    else { entry <- Yu[, 1]; exit <- Yu[, 2]; stat <- Yu[, 3] }
+    tr <- des$trans
+    if (is.null(tr)) {                                  # evaluate the trans() term directly
+      tt <- terms(formula, specials = "trans", data = data)
+      idx <- attr(tt, "specials")$trans
+      if (is.null(idx)) stop("add a trans(from, to) term to the formula")
+      tr <- eval(attr(tt, "variables")[[idx + 1L]], data, environment(formula))
+    }
+    cc <- attr(Y, "cens.code"); if (is.null(cc)) cc <- 0
+    r <- cbind(entry, exit, stat); strat <- des$strata; clust <- des$cluster
+  } else {
+    env <- new.env(parent = environment(formula))
+    env$cluster <- function(x) x
+    env$strata <- function(..., sep = ", ") {
+      a <- list(...)
+      if (length(a) == 1L) droplevels(as.factor(a[[1]])) else droplevels(interaction(a, sep = sep))
+    }
+    env$trans <- trans
+    if (!exists("Event", envir = environment(formula), mode = "function"))
+      env$Event <- function(start, stop, status)
+        cbind(start = as.numeric(start), stop = as.numeric(stop), status = as.numeric(status))
+    environment(formula) <- env
+    tt <- terms(formula, specials = c("strata", "cluster", "trans"), data = data)
+    mf <- model.frame(tt, data = data, na.action = na.pass)
+    sp <- attr(tt, "specials")
+    for (k in names(sp)) if (length(sp[[k]]) > 1L) stop("use a single ", k, "() term")
+    pick <- function(k) if (is.null(sp[[k]])) NULL else mf[[sp[[k]]]]
+    tr <- pick("trans"); strat <- pick("strata"); clust <- pick("cluster")
+    if (is.null(tr)) stop("add a trans(from, to) term to the formula")
+    resp <- mf[[1L]]
+    cc <- attr(resp, "cens.code"); if (is.null(cc)) cc <- 0
+    r <- unclass(resp); attr(r, "cens.code") <- NULL
+    if (!is.matrix(r) || ncol(r) != 3L) stop("left-hand side must be Event(start, stop, status)")
+  }
+  trm <- unclass(tr); n <- nrow(r)
+  if (is.character(id) && length(id) == 1L) id <- data[[id]]
+  if (!is.null(id) && length(id) != n) stop("id must have length ", n)
+  status <- as.integer(r[, 3] != cc)
+  ok <- stats::complete.cases(r) & !is.na(trm[, "from"]) & !(status == 1 & is.na(trm[, "to"]))
+  if (!is.null(strat)) ok <- ok & !is.na(strat)
+  if (!is.null(clust)) ok <- ok & !is.na(clust)
+  if (!all(ok)) message(sum(!ok), " rows with missing values removed")
+  sub <- function(v) if (is.null(v)) NULL else v[ok]
+  y <- MSEvent(r[ok, 1], r[ok, 2], status[ok], from = trm[ok, "from"], to = trm[ok, "to"],
+               states = attr(tr, "states"))
+  list(y = y, strata = sub(strat), cluster = sub(clust), id = sub(id))
+}
+
+#' @rdname aalen_johansen
+#' @param data data frame for the formula.
+#' @param id optional subject id (vector or column name).
+#' @param reader how the formula is read: \code{"builtin"} (default) or \code{"proc_design"}
+#'   (mets' reader; not tested together with the \code{trans} special).
+#' @export
+aalen_johansen.formula <- function(x, data, id = NULL, reader = c("builtin", "proc_design"), ...) {
+  d <- aj_design(x, data, id, match.arg(reader))
+  sub2 <- function(v, ix) if (is.null(v)) NULL else v[ix]
+  fit_one <- function(ix) aj_fit(d$y[ix, ], id = sub2(d$id, ix), cluster = sub2(d$cluster, ix), ...)
+  if (is.null(d$strata)) { out <- fit_one(seq_len(length(d$y))); out$call <- match.call(); return(out) }
+  st <- droplevels(as.factor(d$strata))
+  fits <- lapply(levels(st), function(l) fit_one(which(st == l)))
+  names(fits) <- levels(st)
+  structure(list(fits = fits, strata = levels(st), call = match.call()), class = "aalen_johansen_strata")
+}
+# }}}1
+
+# {{{1 print, coef, vcov
+#' @export
+print.aalen_johansen <- function(x, ...) {
+  cat("Aalen-Johansen estimate,", length(x$states), "states,", length(x$time), "transition times\n")
+  cat(x$n.rows, "rows,", x$n.clusters, "clusters (robust variance by", x$cluster.by, ")\n")
+  cat("Observed transitions (counts; from rows, to columns):\n"); print(x$counts)
+  cat("Start distribution:", paste(names(x$q0), signif(x$q0, 3), sep = "=", collapse = ", "), "\n")
+  if (!is.null(x$grid)) cat("Robust covariance available at times:", format(x$grid$times, trim = TRUE),
+                            "\n  use summary(fit), pstate_at(), rmst_at(), vcov(fit), aj_lincomb(fit, a)\n")
+  invisible(x)
+}
+
+#' Estimates and joint covariance for linear combinations and the delta method
+#'
+#' \code{coef} returns all estimates on the \code{times} grid: \code{P[state]@t}, the state
+#' occupation probability \eqn{P_{0,\ell}(t)}, and \code{T[state]@t}, the expected time in the
+#' state up to \eqn{t}. \code{vcov} returns their joint robust covariance
+#' \eqn{\sum_c \hat\xi_c\hat\xi_c^\top}, including covariances between probabilities and
+#' stays and between different times, so that any (smooth) function can be handled by the
+#' delta theorem.
+#'
+#' @param object an \code{aalen_johansen} fit.
+#' @param ... unused.
+#' @examples
+#' d <- simulate_illness_death(300, seed = 1)
+#' fit <- aalen_johansen(Event(tstart, tstop, status) ~ trans(from, to) + cluster(cluster),
+#'                       data = d, times = c(5, 10, 20))
+#' round(coef(fit), 3)
+#' dim(vcov(fit))
+#' # difference between P(dead) and P(ill) at time 10, and the ratio of expected times
+#' aj_lincomb(fit, c("P[D]@10" = 1, "P[I]@10" = -1))
+#' aj_delta(fit, function(b) b["T[I]@20"] / (b["T[I]@20"] + b["T[H]@20"]))
+#' @name aj_coef
+#' @export
+coef.aalen_johansen <- function(object, ...) {
+  if (is.null(object$grid)) stop("fit has no covariance; refit with cov = 'grid'")
+  object$grid$est
+}
+#' @rdname aj_coef
+#' @export
+vcov.aalen_johansen <- function(object, ...) {
+  if (is.null(object$grid)) stop("fit has no covariance; refit with cov = 'grid'")
+  object$grid$vcov
+}
+
+#' Influence functions of the estimates
+#'
+#' Per-cluster influence functions \eqn{\hat\xi_c}, the terms whose outer products add up to the
+#' robust covariance, \eqn{\sum_c \hat\xi_c\hat\xi_c^\top}. Rows are clusters (the \code{cluster}
+#' if given, otherwise the \code{id}, otherwise the rows), in the sorted order of the cluster labels.
+#' The influence functions have mean zero, \code{colSums(.)} is 0, and
+#' \code{crossprod(aj_influence(fit))} equals the corresponding part of \code{vcov(fit)}.
+#'
+#' @param fit an \code{aalen_johansen} fit.
+#' @param what \code{"pstate"}: state occupation probabilities \eqn{P(0,t)} (columns
+#'   \code{P[state]@t}); \code{"rmst"}: expected time in state up to \eqn{t} (columns
+#'   \code{T[state]@t}); \code{"hazard"}: cumulative transition hazards \eqn{A_{ij}(t)} of the
+#'   observed transitions (columns \code{A[from->to]@t}).
+#' @param times times; default the \code{times} grid of the fit. Other times are computed on the fly.
+#' @param from,to for \code{what = "hazard"}: restrict to these states (default all observed transitions).
+#' @return a matrix (clusters x quantities).
+#' @examples
+#' d <- simulate_illness_death(200, seed = 1)
+#' fit <- aalen_johansen(Event(tstart, tstop, status) ~ trans(from, to) + cluster(cluster),
+#'                       data = d, times = c(5, 10, 20))
+#' Ip <- aj_influence(fit, "pstate")
+#' Ir <- aj_influence(fit, "rmst")
+#' Ia <- aj_influence(fit, "hazard", times = 10)
+#' max(abs(colSums(Ip)))                                       # 0
+#' all.equal(crossprod(Ip), vcov(fit)[colnames(Ip), colnames(Ip)])
+#' @export
+aj_influence <- function(fit, what = c("pstate", "rmst", "hazard"), times = NULL, from = NULL, to = NULL) {
+  what <- match.arg(what)
+  if (is.null(times)) {
+    if (is.null(fit$grid)) stop("give 'times' (fit has no grid)")
+    times <- fit$grid$times
+  }
+  times <- as.numeric(times)
+  if (what != "hazard") {
+    g <- if (!is.null(fit$grid$influence) && identical(times, fit$grid$times)) fit$grid
+         else .aj_grid(fit$.pp, fit$q0, times, keep.influence = TRUE)
+    return(g$influence[, grepl(if (what == "pstate") "^P\\[" else "^T\\[", colnames(g$influence)), drop = FALSE])
+  }
+  pp <- fit$.pp; st <- fit$states; K <- length(fit$time)
+  Y <- fit$nrisk; N <- fit$nevent                         # Y: K x S ; N: S x S x K
+  ks <- findInterval(pp$tstart, fit$time) + 1L            # first transition time index after entry
+  ke <- findInterval(pp$tstop, fit$time)                  # last transition time index within the row
+  evk <- ifelse(pp$status == 1, match(pp$tstop, fit$time), NA_integer_)
+  fr <- pp$from + 1L; tt <- pp$to + 1L
+  ed <- which(fit$counts > 0, arr.ind = TRUE)
+  if (!is.null(from)) ed <- ed[st[ed[, 1]] %in% from, , drop = FALSE]
+  if (!is.null(to))   ed <- ed[st[ed[, 2]] %in% to, , drop = FALSE]
+  out <- list()
+  for (e in seq_len(nrow(ed))) {
+    a <- ed[e, 1]; b <- ed[e, 2]
+    h <- ifelse(Y[, a] > 0, N[a, b, ] / Y[, a]^2, 0)       # dA_ab(k) / Y_a(k)
+    H <- c(0, cumsum(h))                                    # H[k+1] = sum_{k' <= k} h(k')
+    rows <- which(fr == a)
+    for (t in times) {
+      Kt <- findInterval(t, fit$time); kend <- pmin(ke[rows], Kt)
+      risk <- ifelse(ks[rows] <= kend, H[kend + 1L] - H[ks[rows]], 0)
+      isev <- tt[rows] == b & !is.na(evk[rows]) & evk[rows] <= Kt
+      ev <- ifelse(isev, 1 / Y[cbind(pmax(evk[rows], 1L), a)], 0)
+      v <- numeric(pp$C); agg <- rowsum(ev - risk, pp$cl[rows] + 1L)
+      v[as.integer(rownames(agg))] <- agg[, 1]
+      out[[sprintf("A[%s->%s]@%s", st[a], st[b], format(t, trim = TRUE))]] <- v
+    }
+  }
+  m <- do.call(cbind, out); rownames(m) <- pp$labels; m
+}
+
+#' Linear combinations and delta method
+#'
+#' @param fit an \code{aalen_johansen} fit.
+#' @param level confidence level.
+#' @param a named vector (names as in \code{names(coef(fit))}) or a matrix whose columns are
+#'   named that way (one row per combination); unnamed entries are zero.
+#' @param f a function of the named coefficient vector returning a number or a vector; its
+#'   Jacobian is computed by central differences.
+#' @return data.frame with estimate, se and Wald limits.
+#' @rdname aj_coef
+#' @export
+aj_lincomb <- function(fit, a, level = 0.95) {
+  b <- coef(fit); V <- vcov(fit)
+  if (is.null(dim(a))) a <- matrix(a, nrow = 1, dimnames = list(NULL, names(a)))
+  if (is.null(colnames(a))) { stopifnot(ncol(a) == length(b)); colnames(a) <- names(b) }
+  miss <- setdiff(colnames(a), names(b))
+  if (length(miss)) stop("unknown coefficient(s): ", paste(miss, collapse = ", "))
+  A <- matrix(0, nrow(a), length(b), dimnames = list(rownames(a), names(b)))
+  A[, colnames(a)] <- a
+  est <- drop(A %*% b); se <- sqrt(pmax(diag(A %*% V %*% t(A)), 0)); z <- qnorm(1 - (1 - level) / 2)
+  data.frame(estimate = est, se = se, lower = est - z * se, upper = est + z * se,
+             row.names = if (is.null(rownames(a))) paste("combination", seq_along(est)) else rownames(a))
+}
+#' @rdname aj_coef
+#' @export
+aj_delta <- function(fit, f, level = 0.95) {
+  b <- coef(fit); V <- vcov(fit); f0 <- f(b)
+  J <- matrix(0, length(f0), length(b))
+  for (k in seq_along(b)) {
+    h <- 1e-6 * max(1, abs(b[k])); bp <- bm <- b; bp[k] <- b[k] + h; bm[k] <- b[k] - h
+    J[, k] <- (f(bp) - f(bm)) / (2 * h)
+  }
+  se <- sqrt(pmax(diag(J %*% V %*% t(J)), 0)); z <- qnorm(1 - (1 - level) / 2)
+  data.frame(estimate = as.vector(f0), se = se, lower = as.vector(f0) - z * se, upper = as.vector(f0) + z * se)
+}
+#' Difference between two strata
+#'
+#' Differences of all grid estimates between two strata of a stratified fit. The strata are
+#' assumed to be independent (disjoint sets of clusters), so the variances add. Pass the same
+#' \code{times} when fitting so that the grids agree.
+#' @param fit an \code{aalen_johansen_strata} object.
+#' @param s1,s2 stratum names.
+#' @param level confidence level.
+#' @return data.frame with estimate, se and limits for every coefficient.
+#' @export
+aj_diff <- function(fit, s1, s2, level = 0.95) {
+  a <- fit$fits[[s1]]; b <- fit$fits[[s2]]
+  if (!identical(names(coef(a)), names(coef(b)))) stop("grids differ; refit with the same 'times'")
+  est <- coef(a) - coef(b); se <- sqrt(pmax(diag(vcov(a)), 0) + pmax(diag(vcov(b)), 0))
+  z <- qnorm(1 - (1 - level) / 2)
+  data.frame(estimate = est, se = se, lower = est - z * se, upper = est + z * se)
+}
+# }}}1
+
+# {{{1 pstate_at, rmst_at
+#' @noRd
+.grid_for <- function(fit, times) {
+  g <- fit$grid
+  if (is.null(times)) {
+    if (is.null(g)) stop("fit has no covariance; refit with cov = 'grid'")
+    return(g)
+  }
+  times <- as.numeric(times)
+  if (is.finite(fit$tau) && any(times > fit$tau)) warning("some times are beyond tau")
+  if (!is.null(g) && all(times %in% g$times)) {
+    ix <- match(times, g$times)
+    return(list(times = times, P = g$P[ix, , drop = FALSE], rmst = g$rmst[ix, , drop = FALSE],
+                se_P = g$se_P[ix, , drop = FALSE], se_rmst = g$se_rmst[ix, , drop = FALSE]))
+  }
+  .aj_grid(fit$.pp, fit$q0, times)          # new backward pass (linear in n per time)
+}
+
+#' State occupation probabilities with confidence intervals
+#'
+#' \eqn{P(0,t)}, the probability of being in each state at time \eqn{t} given the initial
+#' distribution, with robust standard errors and pointwise confidence limits.
+#'
+#' @param fit an \code{aalen_johansen} fit.
+#' @param times times; default the \code{times} grid of the fit. Other times are computed on
+#'   the fly (one backward pass per time, linear in the number of rows).
+#' @param level confidence level.
+#' @param conf.type \code{"cloglog"}, \code{"log"} or \code{"plain"}.
+#' @param ... unused.
+#' @return a \code{pstate_ci} object with matrices \code{est, se, lower, upper}
+#'   (rows = times, columns = states); \code{as.data.frame} gives a long format.
+#' @examples
+#' d <- simulate_illness_death(300, seed = 1)
+#' fit <- aalen_johansen(Event(tstart, tstop, status) ~ trans(from, to) + cluster(cluster), data = d)
+#' pstate_at(fit)                      # default times
+#' pstate_at(fit, c(2, 7), level = 0.9, conf.type = "plain")
+#' @export
+pstate_at <- function(fit, ...) UseMethod("pstate_at")
+#' @rdname pstate_at
+#' @export
+pstate_at.aalen_johansen <- function(fit, times = NULL, level = 0.95,
+                                     conf.type = c("cloglog", "log", "plain"), ...) {
+  conf.type <- match.arg(conf.type)
+  g <- .grid_for(fit, times)
+  est <- g$P; se <- g$se_P
+  z <- qnorm(1 - (1 - level) / 2); lower <- upper <- est
+  ok <- est > 0 & est < 1 & se > 0
+  p <- est[ok]; s <- se[ok]
+  if (conf.type == "plain") { lower[ok] <- pmax(0, p - z * s); upper[ok] <- pmin(1, p + z * s) }
+  else if (conf.type == "log") { lower[ok] <- p * exp(-z * s / p); upper[ok] <- pmin(1, p * exp(z * s / p)) }
+  else { sc <- s / (p * abs(log(p))); lower[ok] <- p^exp(z * sc); upper[ok] <- p^exp(-z * sc) }
+  structure(list(time = g$times, est = est, se = se, lower = lower, upper = upper,
+                 level = level, conf.type = conf.type), class = "pstate_ci")
+}
+#' @export
+pstate_at.aalen_johansen_strata <- function(fit, times = NULL, ...)
+  structure(lapply(fit$fits, pstate_at, times = times, ...), class = "pstate_ci_strata")
+
+#' Expected time in each state with confidence intervals
+#'
+#' The expected time spent in each state up to time \eqn{\tau}, \eqn{\int_0^\tau P_{0,\ell}(t)dt},
+#' (restricted mean time in state) with robust standard errors. The estimates over all states
+#' add up to \eqn{\tau}.
+#' @inheritParams pstate_at
+#' @return an \code{rmst_ci} object with matrices \code{est, se, lower, upper}.
+#' @examples
+#' d <- simulate_illness_death(300, seed = 1)
+#' fit <- aalen_johansen(Event(tstart, tstop, status) ~ trans(from, to) + cluster(cluster), data = d)
+#' rmst_at(fit, c(5, 15))
+#' @export
+rmst_at <- function(fit, ...) UseMethod("rmst_at")
+#' @rdname rmst_at
+#' @export
+rmst_at.aalen_johansen <- function(fit, times = NULL, level = 0.95, ...) {
+  g <- .grid_for(fit, times); z <- qnorm(1 - (1 - level) / 2)
+  tm <- matrix(g$times, nrow(g$rmst), ncol(g$rmst))
+  structure(list(time = g$times, est = g$rmst, se = g$se_rmst,
+                 lower = pmax(g$rmst - z * g$se_rmst, 0), upper = pmin(g$rmst + z * g$se_rmst, tm),
+                 level = level), class = "rmst_ci")
+}
+#' @export
+rmst_at.aalen_johansen_strata <- function(fit, times = NULL, ...)
+  structure(lapply(fit$fits, rmst_at, times = times, ...), class = "rmst_ci_strata")
+
+#' @noRd
+.fmt_ci <- function(est, lo, up, digits) {
+  m <- matrix(sprintf(paste0("%.", digits, "f (%.", digits, "f, %.", digits, "f)"), est, lo, up),
+              nrow(est), ncol(est), dimnames = dimnames(est))
+  m
+}
+#' @export
+print.pstate_ci <- function(x, digits = 3, ...) {
+  cat("State occupation probabilities P(0,t), ", 100 * x$level, "% pointwise intervals (", x$conf.type, ")\n", sep = "")
+  print(noquote(.fmt_ci(x$est, x$lower, x$upper, digits)))
+  invisible(x)
+}
+#' @export
+print.rmst_ci <- function(x, digits = 2, ...) {
+  cat("Expected time in state up to t, ", 100 * x$level, "% pointwise intervals\n", sep = "")
+  print(noquote(.fmt_ci(x$est, x$lower, x$upper, digits)))
+  invisible(x)
+}
+#' @export
+as.data.frame.pstate_ci <- function(x, ...) {
+  S <- ncol(x$est)
+  data.frame(time = rep(x$time, S),
+             state = factor(rep(colnames(x$est), each = length(x$time)), levels = colnames(x$est)),
+             est = as.vector(x$est), se = as.vector(x$se), lower = as.vector(x$lower), upper = as.vector(x$upper))
+}
+#' @export
+as.data.frame.rmst_ci <- as.data.frame.pstate_ci
+#' @export
+as.data.frame.pstate_ci_strata <- function(x, ...)
+  do.call(rbind, lapply(names(x), function(s) cbind(stratum = s, as.data.frame(x[[s]]))))
+# }}}1
+
+# {{{1 summary
+#' Summary of an Aalen-Johansen fit
+#'
+#' Prints the observed transitions, the state occupation probabilities and, when available, the
+#' expected time in each state, at a set of times (default: the \code{times} grid of the fit),
+#' each with robust standard errors and confidence intervals.
+#' @param object an \code{aalen_johansen} fit.
+#' @param times times to report (default the grid).
+#' @param level confidence level.
+#' @param conf.type for the probabilities.
+#' @param ... unused.
+#' @return a \code{summary.aalen_johansen} object (list with \code{counts, pstate, rmst, ...}).
+#' @examples
+#' d <- simulate_illness_death(300, seed = 1)
+#' fit <- aalen_johansen(Event(tstart, tstop, status) ~ trans(from, to) + cluster(cluster), data = d)
+#' summary(fit)
+#' summary(fit, times = c(3, 12), level = 0.9)
+#' @export
+summary.aalen_johansen <- function(object, times = NULL, level = 0.95,
+                                   conf.type = c("cloglog", "log", "plain"), ...) {
+  conf.type <- match.arg(conf.type)
+  structure(list(counts = object$counts, states = object$states, q0 = object$q0,
+                 n.rows = object$n.rows, n.clusters = object$n.clusters, cluster.by = object$cluster.by,
+                 tau = object$tau, level = level,
+                 pstate = pstate_at(object, times, level, conf.type), rmst = rmst_at(object, times, level)),
+            class = "summary.aalen_johansen")
+}
+#' @export
+print.summary.aalen_johansen <- function(x, digits = 3, ...) {
+  cat("Aalen-Johansen estimate with robust standard errors\n")
+  cat(x$n.rows, "rows,", x$n.clusters, "clusters (variance by", x$cluster.by, ")\n")
+  cat("Start distribution:", paste(names(x$q0), signif(x$q0, 3), sep = "=", collapse = ", "), "\n\n")
+  cat("Observed transitions (from rows, to columns):\n"); print(x$counts)
+  cat("\n"); print(x$pstate, digits = digits)
+  cat("\n"); print(x$rmst, digits = 2)
+  invisible(x)
+}
+#' @export
+summary.aalen_johansen_strata <- function(object, ...) {
+  structure(lapply(object$fits, summary, ...), class = "summary.aalen_johansen_strata")
+}
+#' @export
+print.summary.aalen_johansen_strata <- function(x, ...) {
+  for (s in names(x)) { cat("\n=== ", s, " ===\n", sep = ""); print(x[[s]], ...) }
+  invisible(x)
+}
+#' @export
+print.aalen_johansen_strata <- function(x, ...) {
+  cat("Aalen-Johansen estimate in", length(x$strata), "strata\n")
+  for (s in x$strata) { cat("\n--- ", s, " ---\n", sep = ""); print(x$fits[[s]]) }
+  invisible(x)
+}
+#' @export
+`[[.aalen_johansen_strata` <- function(x, i, ...) x$fits[[i]]
+# }}}1
+
+# {{{1 plot
+#' Plot an Aalen-Johansen fit
+#'
+#' \describe{
+#'  \item{\code{type = "model"}}{the multistate diagram: boxes for the states and arrows for the
+#'   observed transitions labelled with their counts (optionally also \eqn{P(0,t)} inside the
+#'   boxes). Drawn with base graphics; a layout (matrix of coordinates, one row per state) can be
+#'   given.}
+#'  \item{\code{"pstate"}}{curves of \eqn{P(0,t)} with robust pointwise intervals, one panel per state.}
+#'  \item{\code{"stacked"}}{stacked state occupation probabilities.}
+#'  \item{\code{"rmst"}}{expected time in each state on the \code{times} grid (stacked bars).}
+#' }
+#' @param x an \code{aalen_johansen} fit.
+#' @param type one of the types above.
+#' @param ... further arguments: for \code{"model"}: \code{labels} (\code{"counts"} or
+#'   \code{"none"}), \code{pstate.time}, \code{layout}, \code{cex}, \code{col.box}, \code{col.arrow},
+#'   \code{main}; for \code{"pstate"}: \code{states}, \code{level}, \code{conf.type}, \code{ngrid}, \code{ncol}.
+#' @examples
+#' d <- simulate_illness_death(300, seed = 1)
+#' fit <- aalen_johansen(Event(tstart, tstop, status) ~ trans(from, to) + cluster(cluster), data = d)
+#' plot(fit)                              # model diagram with counts
+#' plot(fit, pstate.time = 10)            # with P(0,10) in the boxes
+#' plot(fit, type = "pstate")
+#' plot(fit, type = "stacked")
+#' @export
+plot.aalen_johansen <- function(x, type = c("model", "pstate", "stacked", "rmst"), ...) {
+  type <- match.arg(type)
+  switch(type, model = .plot_model(x, ...), pstate = .plot_pstate(x, ...),
+         stacked = .plot_stacked(x, ...), rmst = .plot_rmst(x, ...))
+  invisible(x)
+}
+
+#' @noRd
+.plot_model <- function(x, labels = c("counts", "none"), pstate.time = NULL, layout = NULL, cex = 1,
+                        col.box = "grey92", col.arrow = "grey30", main = "", ...) {
+  labels <- match.arg(labels)
+  st <- x$states; S <- length(st); cn <- x$counts
+  used <- which(rowSums(cn) + colSums(cn) > 0 | x$q0 > 0)
+  edges <- which(cn > 0, arr.ind = TRUE)
+  lev <- rep(0, S)                                              # longest path from a source
+  for (it in seq_len(S)) for (e in seq_len(nrow(edges))) {
+    i <- edges[e, 1]; j <- edges[e, 2]
+    if (lev[j] < lev[i] + 1) lev[j] <- min(lev[i] + 1, S)
+  }
+  if (is.null(layout)) {
+    xy <- matrix(NA_real_, S, 2, dimnames = list(st, NULL))
+    for (l in unique(lev[used])) {
+      idx <- intersect(which(lev == l), used)
+      xy[idx, 1] <- l; xy[idx, 2] <- rev(seq_along(idx)) - (length(idx) + 1) / 2
+    }
+  } else xy <- as.matrix(layout)
+  lab <- st
+  if (!is.null(pstate.time)) {
+    pe <- pstate_at(x, pstate.time)$est[1, ]
+    lab <- paste0(st, "\n", sprintf("P(%s) = %.2f", format(pstate.time), pe))
+  }
+  xr <- range(xy[used, 1]); yr <- range(xy[used, 2])
+  plot.new(); plot.window(xlim = c(xr[1] - 0.7, xr[2] + 0.7), ylim = c(yr[1] - 0.7, yr[2] + 0.7))
+  if (nzchar(main)) title(main = main)
+  hw <- strwidth(lab, cex = cex) / 2 + 0.06; hh <- strheight(lab, cex = cex) / 2 + 0.06
+  clip <- function(d, a, b) min(if (d[1] == 0) Inf else a / abs(d[1]), if (d[2] == 0) Inf else b / abs(d[2]))
+  for (e in seq_len(nrow(edges))) {
+    i <- edges[e, 1]; j <- edges[e, 2]
+    d <- xy[j, ] - xy[i, ]
+    skip <- abs(lev[j] - lev[i]) > 1 || (d[2] == 0 && any(used != i & used != j &
+              xy[used, 2] == xy[i, 2] & xy[used, 1] > min(xy[i, 1], xy[j, 1]) & xy[used, 1] < max(xy[i, 1], xy[j, 1])))
+    if (!skip) {                                              # straight arrow
+      p1 <- xy[i, ] + d * clip(d, hw[i], hh[i]); p2 <- xy[j, ] - d * clip(d, hw[j], hh[j])
+      arrows(p1[1], p1[2], p2[1], p2[2], length = 0.1, col = col.arrow)
+      lp <- (p1 + p2) / 2 + c(-d[2], d[1]) / sqrt(sum(d^2)) * 0.08
+    } else {                                                  # curved arrow over/under the boxes in between
+      side <- if ((i + j) %% 2 == 0) 1 else -1
+      ctrl <- (xy[i, ] + xy[j, ]) / 2 + c(0, side * (max(hh) + 0.35))
+      d1 <- ctrl - xy[i, ]; d2 <- xy[j, ] - ctrl
+      p1 <- xy[i, ] + d1 * clip(d1, hw[i], hh[i]); p2 <- xy[j, ] - d2 * clip(d2, hw[j], hh[j])
+      s <- seq(0, 1, length.out = 25)
+      bz <- cbind((1 - s)^2 * p1[1] + 2 * (1 - s) * s * ctrl[1] + s^2 * p2[1],
+                  (1 - s)^2 * p1[2] + 2 * (1 - s) * s * ctrl[2] + s^2 * p2[2])
+      lines(bz[-25, 1], bz[-25, 2], col = col.arrow)
+      arrows(bz[24, 1], bz[24, 2], bz[25, 1], bz[25, 2], length = 0.1, col = col.arrow)
+      lp <- c(bz[13, 1], bz[13, 2] + side * 0.08)
+    }
+    if (labels == "counts") text(lp[1], lp[2], cn[i, j], cex = 0.8 * cex, col = col.arrow)
+  }
+  for (s in used) {
+    rect(xy[s, 1] - hw[s], xy[s, 2] - hh[s], xy[s, 1] + hw[s], xy[s, 2] + hh[s], col = col.box, border = "grey30")
+    text(xy[s, 1], xy[s, 2], lab[s], cex = cex)
+  }
+}
+
+#' @noRd
+.plot_pstate <- function(x, states = NULL, level = 0.95, conf.type = "cloglog", ngrid = 40, ncol = NULL,
+                         col = "black", ...) {
+  H <- if (is.finite(x$tau)) x$tau else max(x$time)
+  tt <- seq(0, H, length.out = ngrid)
+  ci <- pstate_at(x, tt, level, conf.type)
+  if (is.null(states)) states <- x$states[colSums(x$counts) > 0 | x$q0 > 0]
+  nc <- if (is.null(ncol)) ceiling(sqrt(length(states))) else ncol
+  op <- par(mfrow = c(ceiling(length(states) / nc), nc), mar = c(4, 4, 2, 1)); on.exit(par(op))
+  for (s in states) {
+    plot(tt, ci$est[, s], type = "s", ylim = c(0, max(ci$upper[, s], 0.05)), main = s,
+         xlab = "time", ylab = "P(0, t)", col = col, lwd = 2)
+    lines(tt, ci$lower[, s], type = "s", lty = 2, col = col); lines(tt, ci$upper[, s], type = "s", lty = 2, col = col)
+  }
+}
+
+#' @noRd
+.plot_stacked <- function(x, col = NULL, xlab = "time", ylab = "P(0, t)", ...) {
+  xx <- c(0, x$time); P <- rbind(x$q0, x$pstate); S <- ncol(P); n <- length(xx)
+  cum <- t(apply(P, 1, cumsum))
+  if (is.null(col)) col <- .aj_cols(S)
+  tt <- rep(xx, each = 2)[-1]
+  plot(range(xx), c(0, 1), type = "n", xlab = xlab, ylab = ylab, ...)
+  for (s in S:1) {
+    yy <- rep(cum[, s], each = 2)[-(2 * n)]
+    polygon(c(tt, rev(tt)), c(yy, rep(0, length(yy))), col = col[s], border = NA)
+  }
+  legend("topright", colnames(P), fill = col, bty = "n")
+}
+
+#' @noRd
+.plot_rmst <- function(x, col = NULL, ...) {
+  g <- .grid_for(x, NULL); S <- ncol(g$rmst)
+  if (is.null(col)) col <- .aj_cols(S)
+  barplot(t(g$rmst), names.arg = format(g$times, trim = TRUE), col = col, xlab = "tau",
+          xlim = c(0, 1.2 * nrow(g$rmst) + 1.6),
+          ylab = "expected time in state up to tau", legend.text = colnames(g$rmst),
+          args.legend = list(bty = "n"), ...)
+}
+
+#' Compare strata in a plot
+#'
+#' Overlays \eqn{P(0,t)} for one state across the strata of a stratified fit, with robust bands.
+#' @param x an \code{aalen_johansen_strata} object.
+#' @param state state to plot (default the last).
+#' @param level confidence level.
+#' @param ngrid number of time points.
+#' @param col colours.
+#' @param ... unused.
+#' @export
+plot.aalen_johansen_strata <- function(x, state = NULL, level = 0.95, ngrid = 40, col = NULL, ...) {
+  f1 <- x$fits[[1]]; if (is.null(state)) state <- tail(f1$states, 1)
+  H <- max(vapply(x$fits, function(f) if (is.finite(f$tau)) f$tau else max(f$time), 0))
+  tt <- seq(0, H, length.out = ngrid)
+  if (is.null(col)) col <- seq_along(x$fits)
+  ci <- lapply(x$fits, pstate_at, times = tt, level = level)
+  ymax <- max(vapply(ci, function(z) max(z$upper[, state]), 0))
+  plot(range(tt), c(0, ymax), type = "n", xlab = "time", ylab = paste0("P(0, t) in ", state))
+  for (k in seq_along(ci)) {
+    cc <- col2rgb(col[k]) / 255
+    polygon(c(tt, rev(tt)), c(ci[[k]]$lower[, state], rev(ci[[k]]$upper[, state])),
+            col = rgb(cc[1], cc[2], cc[3], 0.2), border = NA)
+    lines(tt, ci[[k]]$est[, state], type = "s", col = col[k], lwd = 2)
+  }
+  legend("topleft", names(x$fits), col = col, lty = 1, lwd = 2, bty = "n")
+  invisible(ci)
+}
+# }}}1
+
+# }}}

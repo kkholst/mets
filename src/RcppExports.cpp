@@ -14,6 +14,62 @@ Rcpp::Rostream<true>&  Rcpp::Rcout = Rcpp::Rcpp_cout_get();
 Rcpp::Rostream<false>& Rcpp::Rcerr = Rcpp::Rcpp_cerr_get();
 #endif
 
+// aj_est_cpp
+List aj_est_cpp(IntegerVector from, IntegerVector to, NumericVector tstart, NumericVector tstop, IntegerVector status, int S, NumericVector q0);
+RcppExport SEXP _mets_aj_est_cpp(SEXP fromSEXP, SEXP toSEXP, SEXP tstartSEXP, SEXP tstopSEXP, SEXP statusSEXP, SEXP SSEXP, SEXP q0SEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< IntegerVector >::type from(fromSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type to(toSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type tstart(tstartSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type tstop(tstopSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type status(statusSEXP);
+    Rcpp::traits::input_parameter< int >::type S(SSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type q0(q0SEXP);
+    rcpp_result_gen = Rcpp::wrap(aj_est_cpp(from, to, tstart, tstop, status, S, q0));
+    return rcpp_result_gen;
+END_RCPP
+}
+// aj_cov_all_cpp
+NumericVector aj_cov_all_cpp(IntegerVector cl, IntegerVector from, IntegerVector to, NumericVector tstart, NumericVector tstop, IntegerVector status, int S, int C, NumericVector q0);
+RcppExport SEXP _mets_aj_cov_all_cpp(SEXP clSEXP, SEXP fromSEXP, SEXP toSEXP, SEXP tstartSEXP, SEXP tstopSEXP, SEXP statusSEXP, SEXP SSEXP, SEXP CSEXP, SEXP q0SEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< IntegerVector >::type cl(clSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type from(fromSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type to(toSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type tstart(tstartSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type tstop(tstopSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type status(statusSEXP);
+    Rcpp::traits::input_parameter< int >::type S(SSEXP);
+    Rcpp::traits::input_parameter< int >::type C(CSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type q0(q0SEXP);
+    rcpp_result_gen = Rcpp::wrap(aj_cov_all_cpp(cl, from, to, tstart, tstop, status, S, C, q0));
+    return rcpp_result_gen;
+END_RCPP
+}
+// aj_ifl_cpp
+List aj_ifl_cpp(IntegerVector cl, IntegerVector from, IntegerVector to, NumericVector tstart, NumericVector tstop, IntegerVector status, int S, int C, NumericVector q0, NumericVector taus);
+RcppExport SEXP _mets_aj_ifl_cpp(SEXP clSEXP, SEXP fromSEXP, SEXP toSEXP, SEXP tstartSEXP, SEXP tstopSEXP, SEXP statusSEXP, SEXP SSEXP, SEXP CSEXP, SEXP q0SEXP, SEXP tausSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< IntegerVector >::type cl(clSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type from(fromSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type to(toSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type tstart(tstartSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type tstop(tstopSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type status(statusSEXP);
+    Rcpp::traits::input_parameter< int >::type S(SSEXP);
+    Rcpp::traits::input_parameter< int >::type C(CSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type q0(q0SEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type taus(tausSEXP);
+    rcpp_result_gen = Rcpp::wrap(aj_ifl_cpp(cl, from, to, tstart, tstop, status, S, C, q0, taus));
+    return rcpp_result_gen;
+END_RCPP
+}
 // ApplyBy2
 List ApplyBy2(NumericMatrix idata, NumericVector icluster, SEXP F, Environment Env, std::string Argument, int Columnwise, int Reduce, double epsilon);
 RcppExport SEXP _mets_ApplyBy2(SEXP idataSEXP, SEXP iclusterSEXP, SEXP FSEXP, SEXP EnvSEXP, SEXP ArgumentSEXP, SEXP ColumnwiseSEXP, SEXP ReduceSEXP, SEXP epsilonSEXP) {
@@ -768,6 +824,9 @@ RcppExport SEXP wherestrataR(SEXP, SEXP, SEXP, SEXP);
 RcppExport SEXP XXMatFULL(SEXP, SEXP);
 
 static const R_CallMethodDef CallEntries[] = {
+    {"_mets_aj_est_cpp", (DL_FUNC) &_mets_aj_est_cpp, 7},
+    {"_mets_aj_cov_all_cpp", (DL_FUNC) &_mets_aj_cov_all_cpp, 9},
+    {"_mets_aj_ifl_cpp", (DL_FUNC) &_mets_aj_ifl_cpp, 10},
     {"_mets_ApplyBy2", (DL_FUNC) &_mets_ApplyBy2, 8},
     {"_mets_ApplyBy", (DL_FUNC) &_mets_ApplyBy, 3},
     {"_mets_S0_FG_GcR", (DL_FUNC) &_mets_S0_FG_GcR, 9},
