@@ -1,7 +1,7 @@
 ---
 title: "Analysis of multivariate binomial data: family analysis"
 author: Klaus Holst & Thomas Scheike
-date: "2026-09-24"
+date: "2026-12-07"
 output:
   rmarkdown::html_vignette:
     fig_caption: yes
@@ -17,38 +17,37 @@ vignette: >
 Overview 
 =============
 
-When analysing multivariate binomial data with the aim of learning about the
-dependence present, possibly after adjusting for covariates, many
-models and methods are available:
+This vignette shows how to analyse binary outcomes measured on all members of a
+family. The goal is to quantify the *dependence* between family members,
+optionally after adjusting for covariates.
 
-   *  Random-effects logistic regression models covered elsewhere (`glmer` in `lme4`).
+Several approaches exist. Random-effects logistic regression is covered
+elsewhere (for example `glmer` in the `lme4` package). The `mets` package
+provides three further models:
 
-In the mets package you can fit the
+   *  The pairwise odds ratio model.
 
-   *  Pairwise odds ratio model
+   *  The bivariate probit model, with random effects. It has special
+      functionality for polygenic models such as ACE, ADE and AE.
 
-   *  Bivariate Probit model 
-      + With random effects
-      + Special functionality for polygenic random effects modelling 
-        such as ACE, ADE ,AE and so forth.
+   *  The additive gamma random effects model. It also has special
+      functionality for polygenic models such as ACE, ADE and AE.
 
-   *  Additive gamma random effects model 
-      + Special functionality for polygenic random effects modelling 
-        such as ACE, ADE ,AE and so forth.
+All three are fitted with a **composite likelihood** built from pairs of
+family members. By default every pair within a family is used, but you can also
+choose exactly which pairs enter the likelihood.
 
-These last three models are all fitted in the mets package using composite 
-likelihoods based on pairs within clusters. The models can be fitted specifically based 
-on specifying which pairs one wants to use for the composite score. 
-
-The models are described in further details in the binomial-twin vignette. 
+The models themselves are described in more detail in the `binomial-twin`
+vignette. Here we concentrate on how to set up the family structure.
 
 
 Simulated family data
 ====================
 
-We start by simulating family data with an additive gamma structure
-on ACE form.  Here 10000 families consisting of two parents and
-two children. The response is ybin and there is one covariate x. 
+We simulate data from an additive gamma model with an ACE structure
+(A = additive genetic effects, C = shared environment, E = non-shared
+environment). We use 500 families, each with two parents and two children. The
+binary response is `ybin`, and there is one covariate, `x`.
 
 
 ``` r
@@ -74,8 +73,10 @@ two children. The response is ybin and there is one covariate x.
 #> 6    1 0 father       2      2     0
 ```
 
-We fit the marginal models, and here find a covariate effect at 0.3 for x. The marginals can be 
-specified as desired.
+First we fit the marginal model, an ordinary logistic regression for `ybin`
+given `x`. The estimated effect of `x` is about 0.3. The marginal model can be
+specified in any way you like. The dependence is modelled afterwards, in a
+second stage.
 
 
 ``` r
@@ -101,20 +102,22 @@ specified as desired.
 #> Number of Fisher Scoring iterations: 4
 ```
 
-Additive Gamma model 
+Additive gamma model 
 ====================
 
-For the Additive Gamma model we set-up the random effects
-included in such a family to make the ACE valid using some
-special functions for this. 
+For the additive gamma model we must first describe which random effects each
+family member carries. The ACE model needs a specific set of random effects,
+and the helper function `ace_family_design` creates them.
 
-The model is constructed with one environmental effect shared by
-all in the family and 8 genetic random effects with size 1/4 genetic
-variance. Looking at the first family we see that the mother and
-father both share half the genes with the children and that the
-two children also share half their genes with this specification.
-Below we also show an alternative specification of this model
-using all pairs. 
+The design has one environmental random effect shared by everyone in the family,
+plus 8 genetic random effects, each with one quarter of the genetic variance.
+Looking at the first family, we see that:
+
+ * each parent shares half of their genes with each child, and
+ * the two children share half of their genes with each other.
+
+Below we also show alternative ways to set up the same model using only
+selected pairs.
 
 
 ``` r
@@ -139,8 +142,18 @@ head(out$des.rv,4)
 #> [4,]  1  0  1  0  1  0  1  0   1
 ```
 
+Two objects are used to describe the model:
 
-We can now fit the model calling the two-stage function
+ * `des.rv` is the random-effects design. Each row belongs to one family
+   member, and each column to one random effect. A 1 means that the person carries
+   that random effect.
+ * `pardes` links the variance parameters to the random effects. It says, for
+   example, that several genetic random effects share the same variance
+   parameter.
+
+We now fit the model with `binomial_twostage`. The true values are
+$\sigma_g^2=2$ (genetic) and $\sigma_e^2=1$ (environmental), so the total
+variance is 3.
 
 
 ``` r
@@ -184,13 +197,14 @@ c(2,1)
 Pairwise fitting 
 =================
 
-We now specify the same model by extracting all pairs.
-The random effects structure is typically simpler when looking at pairs only, but we start by
-specifying the random effects jointly for the whole family.
-A special function writes up all combinations of pairs.
-There are 6 pairs within each family, and we keep track of
-which family each belongs to. We first simply supply the
-pairs and should get the same result as before.
+Next we fit the same model by listing the pairs explicitly. This is useful
+when you want to control which pairs are used, or when only some pairs are
+available.
+
+The function `familycluster_index` lists all pairs. There are 6 pairs in each
+family (4 members give 4 choose 2 = 6 pairs), and the function also records which
+family each pair belongs to. If we supply all pairs, we should get the same
+result as before.
 
 
 
@@ -217,7 +231,7 @@ head(pairs,12)
 #> [12,]    7    8
 ```
 
-Now with the pairs we fit the model 
+Now we fit the model using these pairs.
 
 
 ``` r
@@ -250,7 +264,8 @@ summary(tsp)
 #> [1] "summary.mets.twostage"
 ```
 
-Here a random sample of pairs are given instead and we get other estimates. 
+Next we use only a random half of the pairs. The estimates now differ somewhat,
+because less information is used.
 
 
 ``` r
@@ -287,15 +302,20 @@ summary(tsd)
 #> [1] "summary.mets.twostage"
 ```
 
-To specify such a model when only the pairs are available we show
-how to specify the model. We here use the same marginal "aa"
-to make the results comparable. 
-The marginal can also be fitted based on available data. 
+### When only the pairs are available
 
-We start by selecting the data related to the pairs, setting up new ids, and
-specifying the model using the full design with 9 random effects.
-Below we also show how to use only the random effects needed for each
-pair, which is typically simpler.
+Sometimes you only have data for the pairs you want to analyse. We show how to
+set up the model in that situation. We keep the marginal model `aa` from above,
+so that the results remain comparable. (The marginal model could also be fitted
+on the data that is available.)
+
+The steps are:
+
+ 1. Select the data rows that appear in the chosen pairs.
+ 2. Give these rows new row indices, and recode the pairs accordingly.
+ 3. Build the random-effects design for the reduced data. At first we use the
+    full design with 9 random effects. Further below we show how to use only
+    the random effects each pair needs, which is simpler.
 
 
 
@@ -344,7 +364,7 @@ head(outid$des.rv)
 #> [6,]  1  1  0  0  1  1  0  0   1
 ```
 
-Now fitting the model with the data set up 
+Now we fit the model on the reduced data.
 
 
 ``` r
@@ -378,14 +398,15 @@ summary(tsdid)
 #> [1] "summary.mets.twostage"
 ```
 
-We now specify the design specifically using the pairs. 
-The random.design and design on the parameters
-are now given for each pair, as a 3 dimensional matrix. 
-with a direct specification of random.design and the 
-design on the parameters theta.design.
-In addition we need also to give the number of random effects for
-each pair. These basic things are constructed by certain functions
-for the ACE design. 
+### Specifying the design for each pair
+
+We can also give the random-effects design and the parameter design separately
+for each pair. In this case `random.design` and `theta.des` are no longer
+simple matrices describing everyone in the family. They describe how the random
+effects are shared within a pair. We must also tell the function how many random
+effects each pair uses. The helper functions for the ACE model normally
+construct these objects for you, but here we build them by hand so that you can
+see what is going on.
 
 
 
@@ -411,7 +432,7 @@ head(pair.types,7)
 #> [7,] "child"  "child"
 ###
 theta.des  <- rbind( c(rbind(c(1,0),  c(1,0),  c(0,1),  c(0,0))),
-		     c(rbind(c(0.5,0),c(0.5,0),c(0.5,0),c(0,1))))
+	     c(rbind(c(0.5,0),c(0.5,0),c(0.5,0),c(0,1))))
 random.des <- rbind( 
         c(1,0,1,0),c(0,1,1,0),
         c(1,1,0,1),c(1,0,1,1))
@@ -420,37 +441,35 @@ mf <- 1*(pair.types[,1]=="mother" & pair.types[,2]=="father")
 pairs.new <- cbind(pair.new,(mf==1)*1+(mf==0)*3,(mf==1)*2+(mf==0)*4,(mf==1)*1+(mf==0)*2,(mf==1)*3+(mf==0)*4)
 ```
 
-`pairs.new` is a matrix with
+The matrix `pairs.new` has one row per pair and six columns:
 
- * columns 1:2 giving the indices of the data points
+ * columns 1 and 2: the row indices of the two family members in the data,
 
- * columns 3:4 giving the indices of the `random.design` for the different pairs
+ * columns 3 and 4: which rows of `random.design` describe the first and the
+   second member of the pair,
 
- * column 5 giving the indices of `theta.des` written as rows
+ * column 5: which row of `theta.des` gives the variances of the random
+   effects for this pair,
 
- * column 6 giving the number of random variables for this pair
+ * column 6: the number of random effects used for this pair.
 
+Each row of `theta.des` has length (maximum number of random effects) $\times$
+(number of parameters). Here that is 4 $\times$ 2 = 8. Rows for pairs that need
+fewer random effects are padded with zeros. This is the case for
+mother/father pairs, which have no shared genetic effects.
 
-The length of all rows of theta.des
-are the maximum number of random effects $\times$ the number of parameters. 
-These two numbers are given in the call. In this case 4 $\times$ 2. 
-So theta.des has rows of length $8$, possibly including some 0's for rows
-not relevant due to fewer random effects, as is the case here for pairs 
-that do not share genetic effects.
+**Mother/father pair (pair type 1).** The two share one environmental random
+effect with variance $\sigma_e^2$. Each also has their own unshared genetic
+random effect, with the full genetic variance $\sigma_g^2$. That makes three
+random effects in total. The fourth is unused and has variance 0.
 
+**Mother/child pair (pair type 2).** The two share half of their genes, so we need
+four random effects:
 
-For pair 1 that is a mother/father pair, we see that they share 
-1 environmental random effect of size 1. There are also two genetic
-effects that are unshared between the two. 
-So a total of 3 random effects are needed here. The theta.des relates the 3 
-random effects to possible relationships in the parameters. Here the genetic
-effects are full and so is the environmental effect. 
-In contrast we also consider a mother/child pair that share half the genes, now
-with random effects with (1/2) gene variance.  We there need 4 random effects,
-2 non-shared half-gene, 1 shared half-gene, and one shared full environmental 
-effect. 
-
-
+ * one *shared* genetic effect with variance $0.5\,\sigma_g^2$,
+ * two *non-shared* genetic effects, one per person, each with variance
+   $0.5\,\sigma_g^2$, and
+ * one *shared* environmental effect with variance $\sigma_e^2$.
 
 
 
@@ -477,9 +496,9 @@ head(pairs.new)
 #> [6,]    5    7    3    4    2    4
 ```
 
-Now fitting the model, and we see that it is a lot quicker due to the
-fewer random effects needed for pairs.  We need to also specify the number of
-parameters in this case. 
+Now we fit the model. It is much faster than before, because each pair needs
+only 3 or 4 random effects instead of 9. We must also state the number of
+parameters, using `dim.theta`.
 
 
 ``` r
@@ -512,12 +531,13 @@ summary(tsdid2)
 #> [1] "summary.mets.twostage"
 ```
 
-The same model can be specifed even simpler via the kinship
-coefficient.  For this specification there are 4 random effects for
-each pair, but some have variance 0. The mother-father pair, here
-shares a random effect with variance 0, and have two non-shared genetic 
-effects with full variance, in addition to a fully shared environmental 
-effect.
+### Specifying the design with the kinship coefficient
+
+The same model can be set up more easily from the kinship coefficient, which is
+the proportion of genes shared by a pair. Every pair gets 4 random effects, but
+some have variance 0. A mother/father pair has kinship 0, so its shared genetic
+effect has variance 0. It keeps two non-shared genetic effects with full
+variance and one fully shared environmental effect.
 
 
 ``` r
@@ -566,6 +586,10 @@ summary(tsdid3)
 Pairwise dependence modelling 
 ------------------------------
 
+Instead of imposing an ACE structure, we can estimate a separate dependence
+parameter for every *type* of pair (mother/father, mother/child, and so on).
+We start by simulating new data and listing all pairs.
+
 
 
 ``` r
@@ -605,6 +629,9 @@ head(pairs,12)
 #> [12,]    7    8
 ```
 
+We now classify each pair by the family roles of its two members and build a
+design matrix with one column per pair type.
+
 
 
 ``` r
@@ -617,14 +644,16 @@ head(pairs,12)
  dm <- model.matrix(~-1+factor(dtypes))
 ```
 
-Now with the pairs we fit the model 
+Finally we fit the model. The design matrix `dm` has one row per pair. We add its
+row number as a third column of `pairs`, which tells the function which row
+of the design belongs to which pair.
 
 
 ``` r
 aa <- glm(ybin~x,data=data,family=binomial())
 
 tsp <- binomial_twostage(aa,data=data, clusters=data$cluster,
-		 theta.des=dm,pairs=cbind(pairs,1:nrow(dm)))
+	 theta.des=dm,pairs=cbind(pairs,1:nrow(dm)))
 summary(tsp)
 #> Dependence parameter for Odds-Ratio (Plackett) model
 #> $estimates
@@ -652,20 +681,21 @@ summary(tsp)
 Pairwise odds ratio model 
 =========================
 
-To fit the pairwise odds-ratio model in the case of a pair-specification there 
-are two options for fitting the model. 
+The pairwise odds ratio model can also be fitted when the pairs are specified
+directly. There are two ways to do this:
 
-1. One option is to set up some artificial data similar to twin data with
-  + a pair-cluster-id  (clusters) 
-  + with a cluster-id to get GEE type standard errors (se.cluster) 
-2. We can also use the specify the design via the theta.des that is also a 
-   matrix of dimension pairs x design with the design for POR model.  
+1. Create artificial data that look like twin data. This needs
+  + a pair-level cluster id (`clusters`), and
+  + a family-level cluster id (`se.cluster`), so that standard errors account
+    for the dependence between pairs from the same family (GEE-type standard
+    errors).
+2. Supply the design through `theta.des`. This is a matrix with one row per
+   pair and one column per covariate in the odds-ratio regression.
 
-
-Starting by the second option. We need to start by specify the design of
-the odds-ratio of each pair. We set up the data and find all combinations 
-within the pairs. Subsequently, we remove all the empty groups, by grouping
-together the factor levels 4:9, and then we construct the design. 
+We use the second option. First we define the odds-ratio design for each pair.
+We set up the data and find all combinations of member types within the pairs.
+We then merge the empty levels (levels 4 to 9) into one group, and construct the
+design matrix.
 
 
 ``` r
@@ -692,13 +722,13 @@ dtable(tdp,~tt+obs.types)
 tdp <- model.matrix(~-1+factor(obs.types),tdp)
 ```
 
-We can then fit the pairwise model using the pairs and the pair-design for
-describing the OR. The results are consistent with the ACE model:
-mother-father pairs have a lower dependence since it is driven only by environmental
-effects. All other combinations appear to have the same dependence, as expected.
+The pairwise model is then fitted using the pairs together with this design.
+The results agree with the ACE model. Mother/father pairs show weaker dependence,
+because it comes only from the shared environment. All other pair types have
+about the same dependence, as expected.
 
-To fit the OR model it is generally recommended to use the var.link to
-use the parametrization with log-odd-ratio regression.
+For the odds ratio model we generally recommend `var.link=1`, which
+parametrizes the model through the *log* odds ratio.
 
 
 
@@ -717,7 +747,7 @@ SessionInfo
 sessionInfo()
 #> R version 4.5.2 (2025-10-31)
 #> Platform: x86_64-pc-linux-gnu
-#> Running under: Ubuntu 26.04 LTS
+#> Running under: Ubuntu 26.04.1 LTS
 #> 
 #> Matrix products: default
 #> BLAS:   /usr/lib/x86_64-linux-gnu/blas/libblas.so.3.12.1 
@@ -743,7 +773,7 @@ sessionInfo()
 #> loaded via a namespace (and not attached):
 #>  [1] cli_3.6.6              knitr_1.51             rlang_1.3.0           
 #>  [4] xfun_0.60              otel_0.2.0             future.apply_1.20.2   
-#>  [7] listenv_1.0.0          lava_1.9.3             grid_4.5.2            
+#>  [7] listenv_1.0.0          lava_1.11              grid_4.5.2            
 #> [10] evaluate_1.0.5         mvtnorm_1.4-2          numDeriv_2016.8-1.1   
 #> [13] compiler_4.5.2         codetools_0.2-20       Rcpp_1.1.2            
 #> [16] future_1.75.0          lattice_0.23-1         digest_0.6.39         

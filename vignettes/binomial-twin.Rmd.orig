@@ -22,208 +22,189 @@ library(mets)
 Overview 
 ==========
 
-When analysing bivariate binomial data with the aim of learning about the
-dependence present, possibly after adjusting for covariates, many
-models are available.
+This vignette shows how to analyse paired binary outcomes, such as a yes/no
+trait measured in both twins of a pair. The aim is to quantify the *dependence*
+within pairs, optionally after adjusting for covariates.
 
-   *  Random-effects logistic regression models covered elsewhere (`glmer` in `lme4`).
+Several models are available. Random-effects logistic regression is covered
+elsewhere (for example `glmer` in the `lme4` package). The `mets` package provides:
 
-In the mets package you can fit the
+   *  The pairwise odds ratio model.
 
-   *  Pairwise odds ratio model
+   *  The bivariate probit model, with random effects. It has special
+      functionality for polygenic models such as ACE, ADE and AE.
 
-   *  Bivariate Probit model 
-      + With random effects
-      + Special functionality for polygenic random effects modelling 
-        such as ACE, ADE ,AE and so forth.
+   *  The additive gamma random effects model. It also has special
+      functionality for polygenic models such as ACE, ADE and AE.
 
-   *  Additive gamma random effects model 
-      + Special functionality for polygenic random effects modelling 
-        such as ACE, ADE ,AE and so forth.
+Random-effects models often cannot handle a special structure among the
+variance parameters of the random effects. For example, the genetic variance in
+an ACE model must be tied to the same parameter in MZ and DZ twins. The models
+in `mets` can handle such constraints.
 
+**Setting and notation.** Assume we have paired binary data
+$(Y_1, Y_2, X_1, X_2)$. Here $Y_1, Y_2$ are the responses of the two members of
+a pair (the two twins), and $X_1, X_2$ are their covariates.
 
-Typically it can be hard or impossible
-to specify random effects models with special
-structure among the parameters of the random effects. This is possible with
-our models.
-
-To be concrete about the model structure, assume that we have paired binomial
-data $(Y_1, Y_2, X_1, X_2)$ where the responses are $Y_1, Y_2$ and the
-covariates are $X_1, X_2$.
-
-We start by giving a brief description of these different models.  First we
-for bivariate data one can specify the marginal probability using logistic 
-regression models 
+All models below start from a marginal logistic regression for each
+individual,
 \[
-logit(P(Y_i=1|X_i)) = \alpha_i + X_i^T \beta  i=1,2.
+\mbox{logit}(P(Y_i=1|X_i)) = \alpha_i + X_i^T \beta, \quad i=1,2.
 \]
-These models can be estimated under working independence (Zeger and Liang, 1986).
+This model can be estimated while ignoring the dependence within pairs (this is
+called *working independence*) using generalized estimating equations (Zeger
+and Liang, 1986). The dependence is then modelled in a second step.
 
-A typical twin analysis will consist of looking at both
+A typical twin analysis uses both of these models:
 
-   *  Pairwise odds ratio model
+   *  the pairwise odds ratio model, and
 
-   *  Bivariate Probit model
-  
-The additive gamma can be used for the same as the bivariate probit model but 
-is more restrictive in terms of dependence structure, but is nevertheless 
-still valuable to have also as a check of results of the bivariate probit
-model. 
+   *  the bivariate probit model.
+
+The additive gamma model can be used for the same purpose as the bivariate
+probit model. Its dependence structure is more restrictive, but it is still
+useful as a check on the bivariate probit results.
 
 
-Biprobit with random effects
+Bivariate probit model with random effects
 =============================
 
-For these models we assume that given random effects $Z$ and a covariate vector
-$V_{12}$ we have independent probit regression models
+Suppose that, given a random effect $Z$ and a design vector $V_{12}$, the two
+responses are independent and follow probit regression models,
 \[
 \mbox{probit}(P(Y_i=1|X_i, Z)) = \alpha_i + X_i^T \beta + V_{12}^T Z,  \quad i=1,2.
 \]
-where $Z$ follows a bivariate normal distribution with covariance
-$\Sigma$. The general covariance structure
-$\Sigma$ makes the model very flexible.
+The random effect $Z$ follows a bivariate normal distribution with covariance
+matrix $\Sigma$. Because $\Sigma$ can have a general structure, the model is
+very flexible.
 
-We note that
+Two things to note:
 
- - Parameters $\beta$ are subject-specific
- - $\Sigma$ reflects the dependence structure
+ - The parameters $\beta$ are *subject-specific*. They describe the effect
+   of $X$ for a given value of the random effect.
+ - The covariance $\Sigma$ describes the dependence within the pair.
 
-The more standard $\mbox{logit}$ link rather than the $\mbox{probit}$ link
-is often used and implemented in, for example, Tutz and Hennevogl (1996). The advantage is that one obtains an odds-ratio interpretation
-of the subject-specific effects, but numerical integration is then needed to
-fit the model.
+The logit link is more common than the probit link, and is implemented in,
+for example, Tutz and Hennevogl (1996). Its advantage is that the
+subject-specific effects have an odds-ratio interpretation. The disadvantage is
+that numerical integration is needed to fit the model.
+
 
 Pairwise odds ratio model 
 ------------------------
 
-
-The pairwise odds ratio model specifies that given $X_1, X_2$
-the marginal models are
+This model keeps the marginal logistic models given above. What we want to know
+is the **odds ratio** between $Y_1$ and $Y_2$,
 \[
-logit(P(Y_i=1|X_i)) = \alpha_i + X_i^T \beta  i=1,2
+\gamma_{12} = \frac{ P(  Y_{1} =1 , Y_{2} =1) P(  Y_{1} =0 , Y_{2} =0) }{ 
+  P(  Y_{1} =1 , Y_{2} =0) P(  Y_{1} =0 , Y_{2} =1) },
 \]
+given the covariates. An odds ratio of 1 means no dependence. Larger values
+mean that the two members of a pair tend to have the same outcome.
 
-The primary object of interest are the odds ratio between $Y_{1}$ and $Y_{2}$
+The odds ratio is modelled by a log-linear regression,
 \[
-\gamma_{12} = \frac{ P(  Y_{ki} =1 , Y_{kj} =1) P(  Y_{ki} =0 , Y_{kj} =0) }{ 
-  P(  Y_{ki} =1 , Y_{kj} =0) P(  Y_{ki} =0 , Y_{kj} =1) }
+\gamma_{12} = \exp( Z_{12}^T \lambda),
 \]
-given $X_{ki}$, $X_{kj}$, and $Z_{kji}$. 
+where $Z_{12}$ contains covariates that may influence the odds ratio between
+$Y_1$ and $Y_2$. These can include the marginal covariates
+(Dale, 1986; Palmgren, 1989; Carey et al., 1993; Molenberghs and Lesaffre, 1994).
+Together, the marginal models and the odds ratio specify the joint bivariate
+distribution, through the so-called Plackett distribution.
 
-We model the odds ratio with the regression 
-\[
-\gamma_{12} = \exp( Z_{12}^T \lambda)
-\]
-Where $Z_{12}$ are covariates that may influence the odds ratio
-between $Y_{1}$ and $Y_{2}$ and contains the marginal covariates
-\cite{carey-1993,dale1986global,palmgren1989,molenberghs1994marginal}. 
-This odds-ratio is given covariates as well as marginal covariates. 
-The odds-ratio and marginals specify the joint bivariate distribution via
-the so-called Placckett-distribution. 
+One way to fit the model is the ALR (alternating logistic regression)
+algorithm, described by Kuk (2004, 2007) and Qaqish (2012). We use a two-stage
+procedure instead:
 
-One way of fitting this model is the ALR (alternating logistic regression) algorithm,
-described in several papers (Kuk, 2004; Kuk, 2007; Qaqish, 2012).
-We estimate the parameters in a two-stage procedure:
+ * Stage 1: estimate the marginal parameters with GEE.
+ * Stage 2: given the marginal estimates, estimate the dependence parameters.
 
- * Estimating the marginal parameters via GEE
- * Using marginal estimates, estimate dependence parameters
+Because of orthogonality, this gives efficient estimates of the dependence
+parameters. Some efficiency for the marginal parameters could be gained by using
+the full likelihood or by iterative fitting such as ALR.
 
-This gives efficient estimates of the dependence parameters due to
-orthogonality, though some efficiency may be gained for the marginal parameters
-by using the full likelihood or iterative fitting such as ALR.
-
-
-The pairwise odds-ratio model is very useful, but one does not have a random 
-effects model. 
+The pairwise odds ratio model is very useful, but it is not a random-effects model.
 
 
 Additive gamma model 
 ----------------------
 
-Again we operate under  marginal logistic regression models are 
+The additive gamma model again uses the marginal logistic models
 \[
-logit(P(Y_i=1|X_i)) = \alpha_i + X_i^T \beta  i=1,2
+\mbox{logit}(P(Y_i=1|X_i)) = \alpha_i + X_i^T \beta, \quad i=1,2.
 \]
 
-First with just one random effect $Z$ we assume that  conditional
-on $Z$ the responses are independent  and follow the model 
+**One random effect.** Suppose there is a single random effect $Z$ with a
+gamma distribution, mean 1 and variance $\lambda_{\bullet}^{-1}$. Given $Z$, the
+responses are independent with
 \[
-logit(P(Y_i=1|X_i,Z)) = exp( -Z \cdot \Psi^{-1}(\lambda_{\bullet},\lambda_{\bullet},P(Y_i=1|X_i)) )  
+P(Y_i=1|X_i,Z) = \exp( -Z \cdot \Psi^{-1}(\lambda_{\bullet},\lambda_{\bullet},P(Y_i=1|X_i)) ).
 \]
-where $\Psi$ is the laplace transform of $Z$ where we assume that
-$Z$ is gamma distributed with variance $\lambda_{\bullet}^{-1}$ and mean 1. 
-In general $\Psi(\lambda_1,\lambda_2)$ is the laplace transform of a Gamma distributed random 
-effect with $Z$ with mean $\lambda_1/\lambda_2$ and variance $\lambda_1/\lambda_2^2$.
+Here $\Psi(\lambda_1,\lambda_2)$ denotes the Laplace transform of a gamma
+distributed random variable with mean $\lambda_1/\lambda_2$ and variance
+$\lambda_1/\lambda_2^2$. The inverse $\Psi^{-1}$ is taken with respect to its
+last argument. This construction guarantees that, after integrating out $Z$,
+the marginal probability is again $P(Y_i=1|X_i)$.
 
-We fit this model by 
+**Several random effects.** To describe richer structures, such as ACE, we use
+$d$ random effects $Z_1,\dots,Z_d$. Each $Z_j$ is gamma distributed with
 
- * Estimating the marginal parameters via GEE
- * Using marginal estimates, estimate dependence parameters
+ * mean $\lambda_j/\lambda_{\bullet}$, and
+ * variance $\lambda_j/\lambda_{\bullet}^2$,
 
-To deal with multiple random effects we consider random effects 
-$Z_i  i=1,...,d$   such that  $Z_i$ is gamma distributed with 
- * mean: $\lambda_j/\lambda_{\bullet}$ 
- * variance: $\lambda_j/\lambda_{\bullet}^2$, where we define the scalar $\lambda_{\bullet}$ below. 
+where the scalar $\lambda_{\bullet}$ is defined below.
 
-Now given a cluster-specific design vector $V_{12}$ we assume that 
+Each pair has a design vector $V_{12}$ (with entries 0 or 1) that selects which
+random effects apply to a given person. The total random effect of that person,
+$V_{12}^T Z$, is then gamma distributed with mean 1 and variance
+$\lambda_{\bullet}^{-1}$. For this to work, the total variance must be the same
+for all persons and clusters. This is ensured by requiring
 \[
-V_{12}^T Z
+ \lambda_{\bullet} = V_{12}^T (\lambda_1,...,\lambda_d)^T .
 \]
-is gamma distributed with mean 1 and variance $\lambda_{\bullet}^{-1}$ 
-such that critically the random effect variance is the same for all clusters.
-That is 
+Below we show how to fit the ACE and AE models in this framework.
+
+**Restrictions between parameters.** We can also specify how the parameters
+$\lambda_1,...,\lambda_d$ are related. For this we supply a matrix $M$ of
+dimension $d \times p$ such that
 \[
- \lambda_{\bullet} = V_{12}^T (\lambda_1,...,\lambda_d)^T 
+ (\lambda_1,...,\lambda_d)^T  = M \theta,
 \]
-We return to some specific models below, and show how to fit the ACE and AE 
-model using this set-up. 
+where $\theta$ is a $p$-dimensional parameter vector. If $M$ is the identity
+matrix, the parameters are unrestricted. In the software, $M$ is called
+`theta.des`.
 
-One last option in the model-specification is to specify how the 
-parameters $\lambda_1,...,\lambda_d$ are related. We thus can specify a 
-matrix $M$ of dimension $p \times d$ such that 
+The option `var.par=0` estimates $\theta$ in this parametrization. The
+**default** (`var.par=1`) instead estimates the *variances* of the random effects, through
+parameters $\nu$ defined by
 \[
- (\lambda_1,...,\lambda_d)^T  = M \theta
-\]
-where $\theta$ is d-dimensional.  If $M$ is diagonal we have no 
-restrictions on parameters. 
-
-This parametrization is obtained with the var.par=0 option that thus estimates
-$\theta$.
-
-The DEFAULT parametrization instead estimates the variances of the random effects (var.par=1)
-via the parameters $\nu$ 
-\[
- M \nu = ( \lambda_1/\lambda_{\bullet}^2, ...,\lambda_d/\lambda_{\bullet}^2)^T
+ M \nu = ( \lambda_1/\lambda_{\bullet}^2, ...,\lambda_d/\lambda_{\bullet}^2)^T .
 \]
 
-
-The basic modelling assumption is now that given random effects 
-$Z=(Z_1,...,Z_d)$ we have independent probabilites 
+**Fitting.** Given the random effects $Z=(Z_1,...,Z_d)$, the responses are
+independent with
 \[
-logit(P(Y_i=1|X_i,Z)) = exp( -V_{12,i}^T Z \cdot \Psi^{-1}(\lambda_{\bullet},\lambda_{\bullet},P(Y_i=1|X_i)) )   i=1,2
+P(Y_i=1|X_i,Z) = \exp( -V_{12,i}^T Z \cdot \Psi^{-1}(\lambda_{\bullet},\lambda_{\bullet},P(Y_i=1|X_i)) ), \quad i=1,2.
 \]
+We fit the model in two stages:
 
-We fit this model by 
+ - Stage 1: estimate the marginal parameters with GEE.
+ - Stage 2: given the marginal estimates, estimate the dependence parameters.
 
- - Estimating the marginal parameters via GEE
- - Using marginal estimates, estimate dependence parameters
-
-Even though the model not formally in this formulation allows negative 
-correlation in practice the parameters can be negative and this reflects
-negative correlation. An advantage is that no numerical integration is 
-needed. 
+Formally, the gamma model only allows positive correlation. In practice the
+estimated parameters can be negative, and this is then a sign of negative
+correlation. An advantage of the model is that it needs no numerical
+integration.
 
 
 The twin-stutter data
 ------------------------
 
-We consider the twin-stutter where for pairs of twins that are 
-either dizygotic or monozygotic we have recorded whether the twins
-are stuttering \cite{twinstut-ref}
+We use the `twinstut` data. For pairs of twins who are either dizygotic (DZ) or
+monozygotic (MZ), it records whether each twin stutters. See `?twinstut` for the
+reference. We consider MZ twins and same-sex DZ twins.
 
-We here consider MZ and same sex DZ twins. 
-
-Looking at the data 
+Let us look at the data.
 
 ```{r}
 library(mets)
@@ -239,20 +220,19 @@ twinstut <- subset(twinstut,tvparnr < 3000)
 Pairwise odds ratio model 
 -------------------------
 
-We start by fitting an overall dependence OR for both MZ and DZ even though 
-the dependence is expected to be different across zygosity.
+We start with a single odds ratio for all twins, MZ and DZ together, even though
+we expect the dependence to differ between the two groups.
 
-The first step is to fit the marginal model adjusting for marginal covariates. 
-We here note that there is a rather strong gender effect in the risk of
-stuttering. 
+The first step is to fit the marginal model with the marginal covariates. There
+is a rather strong sex effect on the risk of stuttering.
 
 ```{r}
 margbin <- glm(binstut~factor(sex)+age,data=twinstut,family=binomial())
 summary(margbin)
 ```
 
-Now estimating the OR parameter. We see a strong dependence with an OR
-at around 8 that is clearly significant. 
+Now we estimate the odds ratio. It is around 8 and clearly significant, so
+the dependence within twin pairs is strong.
 
 ```{r twostage1}
 bina <- binomial_twostage(margbin,data=twinstut,var.link=1,
@@ -260,10 +240,9 @@ bina <- binomial_twostage(margbin,data=twinstut,var.link=1,
 summary(bina)
 ```
 
-Now, and more interestingly, we consider an OR that depends on zygosity and
-note that MZ twins have a much larger OR than DZ twins. This type of result is
-somewhat complex to interpret: one possibility is a genetic effect, another is a
-stronger shared environmental effect for MZ twins.
+More interestingly, we now let the odds ratio depend on zygosity. MZ twins have a
+much larger odds ratio than DZ twins. This is not easy to interpret: it could
+reflect a genetic effect, or a stronger shared environment for MZ twins.
 
 
 ```{r twostage2}
@@ -275,11 +254,9 @@ summary(bin)
 ```
 
 
-We now consider further regression modelling of the OR structure by
-considering possible interactions between sex and zygosity.
-We see that MZ has a much higher dependence and that males have
-a much lower dependence. We tested for interaction in this model and 
-these were not significant. 
+Next we add sex to the odds ratio regression. MZ twins again have a much higher
+dependence, and males have a much lower dependence. We also tested for an
+interaction between sex and zygosity, and it was not significant.
      
 ```{r twostage3}
 twinstut$cage <- scale(twinstut$age)
@@ -290,7 +267,7 @@ summary(bina)
 ```
 
 
-Bivariate Probit model 
+Bivariate probit model 
 ------------------------
 
 ```{r}
@@ -302,11 +279,11 @@ head(twinstut)
 twinstut <- subset(twinstut,tvparnr < 2000)
 ```
 
-First testing for same dependence in MZ and DZ  that we recommend doing by 
-comparing the correlations of MZ and DZ twins. Apart from regression 
-correction in the mean this is an un-structured model, and the useful
-concordance and casewise concordance estimates can be reported from this
-analysis. 
+We first test whether MZ and DZ twins have the same dependence. We recommend doing
+this by comparing the correlations in MZ and DZ twins. With `type="un"` the model
+is unstructured: apart from the regression adjustment of the mean, MZ and DZ
+twins each get their own correlation. This analysis also gives concordance and
+casewise concordance estimates, which can be reported.
 
 ```{r biprobit1}
 b1 <- bptwin(binstut~sex,data=twinstut,id="tvparnr",zyg="zyg",DZ="dz",type="un")
@@ -317,12 +294,11 @@ summary(b1)
 Polygenic modelling 
 -------------------
 
-   We now turn attention to specific polygenic modelling where special random 
-   effects are used to specify ACE, AE, ADE models and so forth. This is very
-   easy with the bptwin function. The key parts of the output are the sizes of 
-   the genetic component A and the environmental component, and we can compare 
-   with the results of the unstructed model above. Also formally we can test 
-   if this submodel is acceptable by a likelihood ratio test. 
+We now turn to polygenic models, where special random effects define the ACE, AE
+and ADE models and so on. The `bptwin` function makes this easy. In the output, look at
+the estimated sizes of the genetic component (A) and the environmental
+component, and compare them with the unstructured model above. We can also
+test formally whether the submodel is acceptable, using a likelihood ratio test.
 
 
 ```{r bptwin1}
@@ -339,10 +315,12 @@ summary(b0)
 Additive gamma random effects 
 -----------------------------
 
-Fitting first a model with different size random effects for MZ and DZ. We 
-note that as before in the OR and biprobit model the dependence is much
-stronger for MZ twins. We also test if these are the same by parametrizing the
-OR model with an intercept. This clearly shows a significant difference. 
+We first fit a model with a random effect of different size for MZ and DZ twins.
+As in the odds ratio and bivariate probit models, the dependence is much
+stronger for MZ twins. We also test whether MZ and DZ are equal by
+reparametrizing the design with an intercept: the coefficient for zygosity
+then measures the difference between the groups. The test shows a clear
+difference.
 
 
 ```{r addgamma1}
@@ -365,12 +343,19 @@ summary(bintwin)
 Polygenic modelling 
 -----------------------
 
-   First setting up the random effects design and
-   the relationship between variance parameters.
-   We see that the genetic random effect has size 1 for MZ and 0.5 for DZ subjects,
-   who have shared and non-shared genetic components with variance 0.5 such that the total
-   genetic variance is the same for all subjects. The shared environmental effect is the same for
-   all. Thus two parameters with these constraints.
+First we set up the random-effects design and the relationship between the
+variance parameters. In the ACE model, each twin has a genetic effect and
+a shared environmental effect:
+
+ * For MZ twins, the genetic effect is fully shared, so it has the same value
+   in both twins and the full genetic variance.
+ * For DZ twins, half of the genetic effect is shared. We represent this by a
+   shared component and a non-shared component per twin, each with half of the
+   genetic variance. The total genetic variance per person is then the same for
+   MZ and DZ twins.
+ * The shared environmental effect is the same for all pairs.
+
+This gives two parameters: the genetic variance and the environmental variance.
 
 ```{r polygenic1}
 out <- twin_polygen_design(twinstut,id="tvparnr",zygname="zyg",zyg="dz",type="ace")
@@ -379,10 +364,12 @@ out$pardes
 ```
 
 
-Now, fitting the ACE model, we see that the variance of the genetic, 
-component, is 1.5 and the environmental variance is -0.5. Thus suggesting that 
-the ACE model does not fit the data.  When the random design is given we 
-automatically use the gamma fralty model. 
+Now we fit the ACE model. The estimated genetic variance is 1.5 and the
+environmental variance is -0.5. A negative estimate for a shared environmental
+variance has no sensible interpretation (a negative value would indicate
+negative dependence), so this suggests that the ACE model does not fit the data.
+When a random design is given,
+the gamma frailty model is used automatically.
 
 ```{r polygenic2}
 margbin <- glm(binstut~sex,data=twinstut,family=binomial())
@@ -393,16 +380,16 @@ summary(bintwin1)
 ```
 
 
-For this model we estimate the concordance and casewise concordance as well 
-as the marginal rates of stuttering for females. 
+For this model we can also estimate the concordance and casewise concordance,
+as well as the marginal rate of stuttering for females.
 
 ```{r}
 concordanceTwinACE(bintwin1,type="ace")
 ```
 
 
-The E component was not consistent with the fit of the data and we
-now consider instead the AE model. 
+Since the E component does not fit the data, we now consider the AE model
+instead.
 
 
 ```{r polygenic_ae}
@@ -414,7 +401,7 @@ bintwin <- binomial_twostage(margbin,data=twinstut,
 summary(bintwin)
 ```
 
-Again, the concordance can be computed: 
+Again we can compute the concordance:
 
 ```{r}
 concordanceTwinACE(bintwin,type="ae")

@@ -24,55 +24,59 @@ library(mets)
 Overview 
 ==========
 
-When analysing multivariate survival data with the aim of learning about the
-dependence present, possibly after adjusting for covariates,
-several approaches are available in the mets package:
+This vignette shows how to analyse clustered survival data, such as time to
+disease in twins or in families. The aim is to quantify the *dependence* within
+clusters, optionally after adjusting for covariates. The `mets` package offers
+several approaches:
 
-   *  Binary models and adjust for censoring with inverse probabilty of  censoring weighting
-      - biprobit  model
+   *  Binary models, with censoring handled by inverse probability of censoring
+      weighting:
+      - the bivariate probit model
 
-   *  Bivariate survival models of Clayton-Oakes type
-      + With regression structure on dependence parameter 
-      + With additive gamma distributed random effects
-      + Special functionality for polygenic random effects modelling 
-        such as ACE, ADE ,AE and so forth.
+   *  Bivariate survival models of Clayton-Oakes type:
+      + with a regression structure on the dependence parameter,
+      + with additive gamma distributed random effects,
+      + with special functionality for polygenic random effects models such as
+        ACE, ADE and AE.
 
-   *  Plackett OR model
-      + With regression structure on OR dependence parameter 
+   *  The Plackett odds ratio model:
+      + with a regression structure on the odds ratio dependence parameter.
 
-   * Cluster stratified Cox 
+   * The cluster-stratified Cox model.
 
+Random-effects models often cannot handle a special structure among the
+variance parameters of the random effects. For example, the genetic variance in
+an ACE model must be tied to the same parameter in MZ and DZ twins. The random
+effects models in `mets` can handle such constraints.
 
-Typically it can be hard or impossible to specify random effects models with special 
-structure among the parameters of the random effects. This is possible for 
-our specification of the random effects models.
+**Setting and notation.** Assume we have paired survival data
+$(T_1, \delta_1, T_2, \delta_2,  X_1, X_2)$. Here $(T_1, \delta_1)$ and
+$(T_2, \delta_2)$ are the possibly censored survival times and event indicators
+of the two members of a pair, and $(X_1, X_2)$ are their covariates.
 
-To be concrete about the model structure assume that we have paired survival 
-data $(T_1, \delta_1, T_2, \delta_2,  X_1, X_2)$ where the censored 
-survival responses are $(T_1, \delta_1, T_2, \delta_2)$ and the 
-covariates are  $(X_1, X_2)$.
-
-The basic model assumes that each subject has a marginal on Cox form
+Each subject $i$ in cluster $k$ has a marginal Cox model
 $$ 
-\lambda_{s(k,i)}(t) \exp( X_{ki}^T \beta)
+\lambda_{s(k,i)}(t) \exp( X_{ki}^T \beta),
 $$ 
-where $s(k,i)$ is a strata variable. 
+where $s(k,i)$ is a stratum variable.
 
+**Composite likelihood.** The dependence parameters are estimated from a
+composite likelihood built from
 
-The constructed likelihood is a composite likelihood based on 
+  * all pairs within each cluster (when the `pairs` argument is not used), or
 
-  * all pairs within each cluster (when the pairs argument is not used) 
+  * the pairs given in the `pairs` argument.
 
-  * the specified pairs when the pairs argument is used. 
+**Standard errors.** The clusters that define the composite likelihood can be
+grouped further with the `se.clusters` argument. The influence functions are then
+summed within these groups, which gives standard errors that account for the
+dependence between pairs. If `se.clusters` is not given, it defaults to the
+`cluster` argument.
 
-
-In addition to the clusters specified for constructing the composite likelihood, these
-can be further summed using the `se.clusters` argument, which sums the influence functions over
-the `se.clusters`. When `se.clusters` is not specified it defaults to the `cluster` argument.
-
-When the clusters of the dependence parameters are the same as those of the marginal model and the
-`phreg` function is used, the standard errors are corrected for the uncertainty from the marginal models; otherwise
-the returned standard errors are computed as if the marginals are known.
+If the clusters for the dependence parameters are the same as those of the
+marginal model, and the marginal model was fitted with `phreg`, the standard
+errors account for the uncertainty in the marginal model. Otherwise the standard
+errors are computed as if the marginal models were known.
 
 
 
@@ -80,149 +84,161 @@ the returned standard errors are computed as if the marginals are known.
 Gamma distributed frailties 
 ==========================
 
-The focus of this vignette is to describe how to work with bivariate survival data using
-additive gamma random effects models. We present two different ways of specifying
-different dependence structures.
+This vignette focuses on bivariate survival data and additive gamma random
+effects models. A *frailty* is a random effect that multiplies the hazard, so
+that individuals with a large frailty fail earlier. Individuals in the same
+cluster share (part of) their frailty, and this creates the dependence.
 
-* Univariate models with a single random effect for each cluster and with 
-  a regression design on the variance. 
+We present two ways of specifying the dependence structure.
 
-* Multivariate models with multiple random effects for each cluster. 
+* **Univariate models:** a single random effect for each cluster, with a
+  regression design on its variance.
 
-The univariate models are given a cluster random effect $Z_k$ with
-parameter $\theta$ the joint survival function is given by the Clayton copula 
-and on the form
+* **Multivariate models:** several random effects for each cluster.
+
+**The univariate model.** Each cluster $k$ has one random effect $Z_k$ with a
+gamma distribution with mean 1 and variance $\theta$. Given $Z_k$, the
+members of the cluster are independent. The joint survival function of
+a pair is then given by the Clayton copula,
 $$ 
-  \psi(\theta, \psi^{-1}(\theta,S_1(t,X_{k1}) ) + \psi^{-1}(\theta, S_1(t,X_{k1}) ) 
+  S(t_1,t_2) = \psi(\theta, \psi^{-1}(\theta,S_1(t_1,X_{k1}) ) + \psi^{-1}(\theta, S_2(t_2,X_{k2}) )),
 $$
-where $\psi$ is the Laplace transform of a gamma distributed random
-variable with mean 1 and variance $\theta$.
+where $\psi(\theta,\cdot)$ is the Laplace transform of a gamma distributed
+random variable with mean 1 and variance $\theta$, and $S_i$ is the marginal
+survival function of member $i$.
 
-We then model the variance within clusters by a cluster specific 
-regression design  such that 
+We can let the variance depend on covariates through a regression,
 $$ 
-  \theta = h(z_j^T \alpha)
+  \theta = h(z_j^T \alpha),
 $$
-where $z$ is the regression design (specified by theta.des  in the software), 
-and $h$ is link function, that is either $exp$ or the identity. 
+where $z$ is a regression design (called `theta.des` in the software), and
+$h$ is a link function, either $\exp$ or the identity.
 
-This model  can be fitted using a pairwise likelihood or the pseudo-likelihood
-using either
+This model can be fitted either by a pairwise composite likelihood or by a
+pseudo-likelihood. The corresponding functions are
 
- * twostage
+ * `twostage`, and
 
- * twostageMLE
+ * `twostageMLE`.
 
- To make the twostage approach possible we need a model with specific structure for the
- marginals.  Therefore given the 
-random effect of the clusters the survival distributions within a cluster 
-are independent and on the form 
+The two-stage approach needs a model with a specific structure for the
+marginals. Given the random effect $Z$ of the cluster, the survival times
+within the cluster are independent, with
 $$ 
- P(T_j > t| X_j,Z) = exp( -Z \cdot \Psi^{-1}(\nu^{-1},S(t|X_j)) )  
-$$
-with $\Psi$ the laplace of the gamma distribution with mean 1 and variance $1/\nu$.
+ P(T_j > t| X_j,Z) = \exp( -Z \cdot \Psi^{-1}(\nu,S(t|X_j)) ),
+$$ 
+where $\Psi(\nu,\cdot)$ is the Laplace transform of the gamma distribution with
+mean 1 and variance $1/\nu$ (so $\nu=1/\theta$). As with the binary models, this
+ensures that the marginal survival function after integrating out $Z$ is
+exactly $S(t|X_j)$.
 
 
 Additive Gamma frailties 
 ========================
 
-For the multivariate models we are given a multivariate random effect for each cluster,
-$Z=(Z_1,...,Z_d)$ with $d$ random effects.
-The total random effect for each subject $j$ in a cluster is specified using a
-regression design on these random effects, with a regression vector
-$V_j$ such that the total random effect is
-  $V_j^T (Z_1,...,Z_d)$.  The elements of $V_j$ are 1/0.
-The
-random effects $(Z_1,...,Z_d)$ have associated parameters $(\lambda_1,...,\lambda_d)$
-and  $Z_j$ is Gamma distributed with
+In the multivariate models each cluster has $d$ random effects
+$Z=(Z_1,...,Z_d)$. The total random effect of subject $j$ is obtained by
+selecting some of them with a design vector $V_j$ whose entries are 0 or 1, so that
+the total random effect is $V_j^T Z$. The random effects have parameters
+$(\lambda_1,...,\lambda_d)$, and $Z_l$ is gamma distributed with
 
-  * mean $\lambda_j/V_1^T \lambda$
+  * mean $\lambda_l/\nu$, and
 
-  * variance $\lambda_j/(V_1^T \lambda)^2$
-	       
-The key assumption to make the two-stage fitting possible is that
+  * variance $\lambda_l/\nu^2$,
+
+where $\nu = V_j^T \lambda$.
+
+**Key assumption.** The two-stage fitting works only if
 \begin{align*}
-   \nu =V_j^T \lambda
+   \nu = V_j^T \lambda
 \end{align*}
-is constant within clusters.  The consequence of this is that 
-the total random effect for each subject within a cluster, 
-$V_j^T (Z_1,...,Z_d)$, is gamma distributed with variance $1/\nu$. 
+is the same for all subjects in a cluster. Then the total random effect
+$V_j^T Z$ of each subject is gamma distributed with mean 1 and variance
+$1/\nu$, so all subjects have the same marginal frailty distribution.
 
-The DEFAULT parametrization (var.par=1) uses the variances of the random effects 
+**Parametrization.** The **default** (`var.par=1`) parametrizes the model with the
+variances of the random effects,
 \begin{align*}
- \theta_j  = \lambda_j/\nu^2
+ \theta_l  = \lambda_l/\nu^2.
 \end{align*}
- For alternative parametrizations one can specify that the parameters are  $\theta_j=\lambda_j$ with the argument var.par=0.
+With `var.par=0` the parameters are instead $\theta_l=\lambda_l$.
 
- Finally the parameters $(\theta_1,...,\theta_d)$ are related to the parameters 
- of the model by a regression construction $M$ (d x k), that links the $d$
- $\theta$  parameters with the $k$ underlying $\alpha$ parameters 
+**Structure among the parameters.** The $d$ parameters
+$(\theta_1,...,\theta_d)$ are linked to $k$ underlying parameters $\alpha$ through
+a $d \times k$ design matrix $M$:
 \begin{align*}
  \theta & = M  \alpha. 
 \end{align*}
- The default is a diagonal matrix for $M$. 
- This can be used to make structural assumptions about the variances of the random-effects 
- as is needed for the ACE model for example. In the software $ M $ is called theta.des
+The default is a diagonal matrix, which places no restrictions on the
+variances. Other choices let you impose structure, as the ACE model needs. For
+example, a genetic variance can be shared by several random effects. In the
+software, $M$ is called `theta.des`.
 
-
-Assume that the marginal survival distribution for subject $i$ within cluster $k$ is given
-by $S_{X_{k,i}}(t)$ given covariates $X_{k,i}$. 
-
-Now given the random effects of the cluster $Z_k$ and the covariates $X_{k,i}$ $i=1,\dots,n_k$ 
-we assume that subjects within the cluster are independent with survival distributions 
+**Survival model.** Let $S_{X_{k,i}}(t)$ be the marginal survival function of
+subject $i$ in cluster $k$, given covariates $X_{k,i}$. Given the cluster's
+random effects $Z_k$ and the covariates, subjects $i=1,\dots,n_k$ in the
+cluster are independent with survival functions
 \begin{align*}
-  \exp(-  ( V_{k,i} Z_k)  \Psi^{-1} (\nu,S_{X_{k,i}}(t)) ).
+  \exp(-  ( V_{k,i}^T Z_k)  \Psi^{-1} (\nu,S_{X_{k,i}}(t)) ).
 \end{align*}
 
-A consequence of this is that the hazards given the covariates $X_{k,i}$ and the random effects $Z_k$
-are given by
+Consequently the hazard given the covariates and the random effects is
 \begin{align}
-  \lambda_{k,i}(t;X_{k,i},Z_{k,i}) = ( V_{k,i} V_k) D_3 \Psi^{-1} (\nu,S_{X_{k,i}}(t))  D_t S_{X_{k,i}}(t) 
+  \lambda_{k,i}(t;X_{k,i},Z_{k}) = ( V_{k,i}^T Z_k) \, D_u \Psi^{-1} (\nu,S_{X_{k,i}}(t)) \, D_t S_{X_{k,i}}(t),
   \label{eq-cond-haz}
 \end{align}
-where $D_t$ and $D_3$ denotes the partial derivatives with respect to $t$ and the third argument, respectively. 
+where $D_t$ denotes the derivative with respect to $t$ and $D_u$ the derivative of
+$\Psi^{-1}$ with respect to its second argument.
 
-Further, we can express the multivariate survival distribution as 
+Integrating out the random effects gives the multivariate survival function of
+$m$ members of a cluster,
 \begin{align}
-  S(t_1,\dots,t_m) & =  \exp( -\sum_{i=1}^m (V_i Z) \Psi^{-1}(\eta_l,\nu_l,S_{X_{k,i}}(t_i)) )  \nonumber \\
-  & =  \prod_{l=1}^p  \Psi(\eta_l,\eta , \sum_{i=1}^m Q_{k,i} \Psi^{-1}(\eta,\eta,S_{X_{k,i}}(t_i))).
+  S(t_1,\dots,t_m) & =  \prod_{l=1}^d \left( 1 + \frac{1}{\nu} \sum_{i=1}^m V_{i,l} \, \Psi^{-1}(\nu,S_{X_{k,i}}(t_i)) \right)^{-\lambda_l},
   \label{eq-multivariate-surv}
 \end{align}
-In the case of considering just pairs, we write this function as $C(S_{k,i}(t),S_{k,j}(t))$.
+where $V_{i,l}$ is the $l$th entry of $V_i$. For a pair we write this function
+as $C(S_{k,i}(t),S_{k,j}(t))$.
 
-In addition to survival times from this model, we assume that we independent right censoring present 
-$U_{k,i}$ such that the given $V_k$ and the covariates $X_{k,i}$ $i=1,\dots,n_k$ $(U_{k,1},\dots,U_{k,n_k})$
-of $(T_{k,1},\dots,T_{k,n_k})$, and the conditional censoring distribution do not depend on $V_k$.
+**Censoring.** Besides the survival times we assume independent right censoring
+times $U_{k,i}$. Given the random effects $Z_k$ and the covariates
+$X_{k,i}$, the censoring times must be independent of the survival times, and the
+censoring distribution must not depend on $Z_k$.
 
-One consequence of the model structure is that Kendall's tau can be computed for
-two-subjects $(i,j)$ across two clusters ``1'' and ``2'' as
-\begin{align}
-E( \frac{( V_{1i} Z_1-  V_{1j}Z_2)( V_{2i}Z_1 -  V_{2j}Z_2 )}{( V_{1i}Z_1 + V_{2i}Z_2 ) ( V_{1j}Z_1 + V_{2j}Z_2 )} ) 
-\end{align}
-under the assumption that we compare pairs with equivalent marginals, 
-$S_{X_{1,i}}(t)= S_{X_{2,i}}(t)$ and $S_{X_{1,j}}(t)= S_{X_{2,j}}(t)$, 
-and that $S_{X_{1,i}}(\infty)= S_{X_{1,j}}(\infty)=0$. 
-Here we also use that $\eta$ is the same across clusters.
-The Kendall's tau would be the same for \eqref{frailty-model} due to the same additive structure for the 
-frailty terms, and the random effects thus have the same interpretation in terms of Kendall's tau.  
+**Kendall's tau.** Kendall's tau is a rank-based measure of dependence. For two
+independent pairs drawn from the model, it is the probability that they are
+concordant (the pair with the earlier first failure also has the earlier second
+failure) minus the probability that they are discordant. For these models it can be
+computed from the random effects alone. It requires that the pairs being compared have equivalent marginals, and
+that $\nu$ is the same across clusters. The additive structure of the frailty
+means that the random effects have the same interpretation in terms of Kendall's
+tau as in the one-dimensional Clayton-Oakes model.
+
+<!-- 
+Original formula for Kendall's tau (notation unclear, please check against the source/paper
+before re-inserting):
+
+E( ( V_{1i} Z_1 - V_{1j} Z_2 )( V_{2i} Z_1 - V_{2j} Z_2 ) / ( ( V_{1i} Z_1 + V_{2i} Z_2 ) ( V_{1j} Z_1 + V_{2j} Z_2 ) ) )
+-->
 
 
-Univariate gamma (clayton-oakes) model twostage models 
+Univariate gamma (Clayton-Oakes) two-stage models 
 =======================================================
 
-We start by fitting simple Clayton-Oakes models for the data, that is
-with an overall random effect that is Gamma distributed with variance
-$\theta$. We can fit the model by a pseudo-MLE (twostageMLE)
-and a pairwise composite likelihood approach (twostage). 
+We start with simple Clayton-Oakes models, that is, a single random effect for
+each cluster, gamma distributed with variance $\theta$. There are two ways to fit
+the model:
 
-The pseudo-likelihood and the composite pairwise likelihood should give 
-the same for this model since we have paired data. 
-In addition the log-parametrization is illustrated with the 
-var.link=1 option. 
-In addition it is specified that we want a "clayton.oakes" model. 
-We note that the standard errors differs because the twostage does not
-include the variance due to the baseline parameters for this type of
-modelling, so here it is better to use the twostageMLE. 
+ * `twostageMLE`, a pseudo-maximum likelihood approach, and
+ * `twostage` (or `survival_twostage`), a pairwise composite likelihood
+   approach.
+
+With paired data the two likelihoods are the same, so they should give the same
+estimates. The option `var.link=1` illustrates the log parametrization of
+$\theta$, and `model="clayton.oakes"` selects the Clayton-Oakes model.
+
+Note that the standard errors differ. For this type of model the `twostage` function
+does not include the uncertainty from the baseline parameters, so
+`twostageMLE` is the better choice for standard errors.
 
 
 ```{r}
@@ -245,14 +261,12 @@ modelling, so here it is better to use the twostageMLE.
  summary(fitco3)
 ```
 
-Note, the standard errors are slightly different when comparing 
-fitco1 with fitco3 since the survival_twostage uses numerical 
-derivatives for the hessian and the derivative in the 
-direction of the marginal model. 
+The standard errors of `fitco1` and `fitco3` also differ slightly, because
+`survival_twostage` uses numerical derivatives for the Hessian and for the
+derivative in the direction of the marginal model.
 
-The marginal models can be either structured Cox model or as here 
-with a baseline for each strata. This gives quite similar results to those
-before. 
+The marginal model can be a Cox model with covariates, as above, or a model with a
+separate baseline for each stratum, as below. The results are very similar.
 
 ```{r}
   # without covariates but marginal model stratified 
@@ -261,46 +275,45 @@ before.
  summary(fitco)
 
   fitcoa <- survival_twostage(marg,data=diabetes,theta=1.0,clusters=diabetes$id,
-		   model="clayton.oakes",var.link=0)
+	   model="clayton.oakes",var.link=0)
   summary(fitcoa)
 ```
 
 Piecewise constant Clayton-Oakes model 
 =========================================
 
-Let the cross-hazard ratio (CHR) be defined as 
+The **cross-hazard ratio** (CHR) compares the hazard of one member of a pair
+when the other has already failed at time $t_2$ with the hazard when the other
+is still alive at $t_2$:
 \begin{align}
   \eta(t_1,t_2) =  \frac{ \lambda_1(t_1| T_2=t_2)}{ \lambda_1(t_1| T_2 \ge t_2)}
-  =  \frac{ \lambda_2(t_2| T_1=t_1)}{ \lambda_2(t_2| T_1 \ge t_1)}
+  =  \frac{ \lambda_2(t_2| T_1=t_1)}{ \lambda_2(t_2| T_1 \ge t_1)},
 \end{align}
-where $\lambda_1$ and $\lambda_2$ are the conditional hazard functions
-of $T_1$ and $T_2$ given covariates.  For the Clayton-Oakes model this
-ratio is $\eta(t_1,t_2) = 1+\theta$, and as a consequence we see that
-if the co-twin is dead at any time we would increase our risk
-assessment on the hazard scale with the constant $\eta(t_1,t_2)$. The
-Clayton-Oakes model also has the nice property that Kendall's tau is
-linked directly to the dependence parameter $\theta$ and is $1/(1+2/\theta)$.
+where $\lambda_1$ and $\lambda_2$ are the conditional hazard functions of $T_1$
+and $T_2$ given the covariates.
 
-A very useful extension of the constant
-cross-hazard ratio (CHR) model is the
-piecewise constant cross-hazard ratio (PCHR) model for bivariate survival
-data (Nan et al., 2006), extended to competing
-risks by Shih and Lu (2010).
+For the Clayton-Oakes model the CHR is constant, $\eta(t_1,t_2) = 1+\theta$. So if
+the co-twin has already died, we multiply the hazard by the constant $1+\theta$,
+whatever the time. The Clayton-Oakes model also has the convenient property
+that Kendall's tau is directly linked to $\theta$:
+$\tau = 1/(1+2/\theta)$.
 
-In the survival setting we let the CHR
+A very useful extension is the **piecewise constant cross-hazard ratio**
+(PCHR) model for bivariate survival data (Nan et al., 2006), which Shih and Lu
+(2010) extended to competing risks. The CHR is allowed to take a different
+constant value in each region of the $(t_1,t_2)$ plane,
 \begin{align}
-  \eta(t_1,t_2) & = \sum \eta_{i,j} I(t_1 \in I_i, t_2 \in I_j)
+  \eta(t_1,t_2) & = \sum_{i,j} \eta_{i,j} I(t_1 \in I_i, t_2 \in I_j),
 \end{align}
+where the $I_i$ are time intervals. Here the intervals are defined by the
+cut-points $c(0,0.5,2)$, which divide the plane into 9 regions. This is the same
+as fitting a separate Clayton-Oakes model in each region.
 
-The model allows the CHR to be constant in different regions of the plane, specified here by
-the cut-points $c(0,0.5,2)$ thus defining 9 regions. This can also be thought of as fitting a separate
-Clayton-Oakes model for each region.
+This gives a constructive goodness-of-fit check of the Clayton-Oakes model. If the
+model is valid, the dependence parameter should be the same in all regions.
 
-This provides a constructive goodness-of-fit test for whether the Clayton-Oakes model
-is valid: if valid, the parameter should be the same across all regions.
-
-First we generate some data from the Clayton-Oakes model with variance $0.5$ and 2000 pairs.
-And fit the related model. 
+First we generate data from the Clayton-Oakes model with variance $0.5$ and
+200 pairs, and fit the Clayton-Oakes model.
 
 ```{r}
  d <- sim_ClaytonOakes(200,2,0.5,0,3)
@@ -310,32 +323,35 @@ And fit the related model.
  summary(fitco1)
 ```
 
- Now we cut the region at the cut-points 
-$c(0,0.5,2)$ thus defining 9 regions and fit a separate model for each region.  
-We see that the parameter is indeed rather constant over the 9 regions. A formal 
-test can be constructed. 
+Now we split the plane at the cut-points $c(0,0.5,2)$ and fit a separate model in
+each of the 9 regions. The parameter is rather constant across the 9 regions, as
+it should be. A formal test could be constructed.
 
 ```{r}
  udp <- piecewise_twostage(c(0,0.5,2),data=d,id="cluster",timevar="time",status="status",model="clayton.oakes",silent=0)
  summary(udp)
 ```
 
-Multivariate gamma twostage models 
+Multivariate gamma two-stage models 
 ===================================
 
-To illustrate how the multivariate models can be used, we first set 
-up some twin data with ACE structure. That is two shared random effects,
-one being the genes $\sigma_g^2$ and one the environmental effect
-$\sigma_e^2$. Monozygotic twins share all genes whereas the dizygotic 
-twins only share half the genes. This can be expressed via 5 random effect for
-each twin pair (for example). We start by setting this up. 
+To show how the multivariate models are used, we first set up twin data with an
+ACE structure. This has two kinds of random effects: genetic, with variance
+$\sigma_g^2$, and environmental, with variance $\sigma_e^2$. Monozygotic (MZ) twins
+share all their genes, and dizygotic (DZ) twins share half. In both cases the
+twins share the environmental effect.
 
+We represent this with 5 random effects per twin pair. The `pardes` matrix
+shows how their variance parameters are related:
 
- The pardes matrix tells how the the parameters of the 5 random effects are 
- related, and the matrix her first has one random effect with parameter
- $\theta_1$ (here the $\sigma_g^2$ ), then the next 3 random effects have
- parameters $0.5 \theta_1$ (here $0.5 \sigma_g^2$ ), and the last 
-random effect that is given by its own parameter $\theta_2$ (here $\sigma_e^2$ ).
+ * the first random effect has parameter $\theta_1$ (the genetic variance
+   $\sigma_g^2$),
+
+ * the next three random effects have parameter $0.5 \theta_1$ (half of the
+   genetic variance, $0.5\,\sigma_g^2$), and
+
+ * the last random effect has its own parameter $\theta_2$ (the environmental
+   variance $\sigma_e^2$).
 
 ```{r}
  data <- sim_ClaytonOakes_twin_ace(200,2,1,0,3)
@@ -345,17 +361,18 @@ random effect that is given by its own parameter $\theta_2$ (here $\sigma_e^2$ )
  pardes 
 ```
 
- The last part of the model structure is to decide how the random effects
- are shared for the different pairs (MZ and DZ), this is specified by
- the random effects design ($V_1$ and $V_2$) for each pair. 
- This is here specified by an overall designmatrix for each subject 
- (since they enter all pairs with the same random effects design).
+The last part of the model is to say which random effects are shared in each
+type of pair (MZ or DZ). This is specified by the random-effects design
+($V_1$ and $V_2$) of the two members. Here we give one design matrix for all
+subjects, because each person enters every pair with the same design.
 
- For an MZ pair the two share the full gene random effect and the full
- environmental random effect. In contrast the DZ pairs share the 
- 2nd random effect with half the gene-variance and have both a non-shared
- gene-random effect with half the variance, and finally a fully shared 
- environmental random effect. 
+ * In an **MZ pair**, the twins share the full genetic random effect and the full
+   environmental random effect.
+
+ * In a **DZ pair**, the twins share the second random effect (half of the
+   genetic variance). Each twin also has a non-shared genetic random effect,
+   with half of the genetic variance. Finally they share the full environmental
+   random effect.
 
 ```{r}
  des.rv <- out$des.rv
@@ -365,10 +382,10 @@ random effect that is given by its own parameter $\theta_2$ (here $\sigma_e^2$ )
  tail(des.rv,2)
 ```
 
- Now we call the twostage function. We see that we essentially recover the true values, and
- note that the output also compares the sizes of the genetic and environmental random effect. 
- This number is sometimes called the heritability.  In addition the total variance for each
- subject is also computed and is here around $3$, as we indeed constructed.
+Now we call the `twostage` function. The estimates are close to the true values.
+The output also compares the sizes of the genetic and the environmental random
+effect; this ratio is often called the heritability. The total variance per
+subject is also computed. It is around $3$, as we constructed it.
 
 ```{r}
 ### data <- sim_ClaytonOakes_twin_ace(2000,2,1,0,3)
@@ -379,8 +396,8 @@ random effect that is given by its own parameter $\theta_2$ (here $\sigma_e^2$ )
  summary(ts)
 ```
 
- - A nice feature of the procedure is that it scales linearly in the number of observations
-    - 1 mill pairs had a running time of around 100 seconds. 
+ - The procedure scales linearly in the number of observations. A run with
+   1 million pairs took around 100 seconds.
 
 ```{r}
 run <- 0
@@ -398,14 +415,13 @@ if (run==1) {
 }
 ```
 
-The estimates can be transformed into Kendall's tau estimates for MZ and DZ twins. The Kendall's tau
-in the above output reflects how  a gamma distributed random effect in the normal Clayton-Oakes model
-is related to the Kendall's tau. In this setting the Kendall's of MZ and DZ, however, should reflect 
-both random effects. 
-
-We do this based on simulations. The Kendall's tau of the MZ is around 0.60, and for 
-DZ around 0.33. Both are quite high and this is due to a large shared environmental 
-effect and large genetic effect. 
+The estimates can be translated into Kendall's tau for MZ and DZ twins. The
+Kendall's tau printed in the `twostage` output assumes a single gamma random
+effect, as in the ordinary Clayton-Oakes model. For MZ and DZ twins, however,
+Kendall's tau must reflect *both* random effects (genetic and environmental).
+We compute it by simulation. Kendall's tau is around 0.60 for MZ twins and
+around 0.33 for DZ twins. Both are quite high, because the genetic effect and the
+shared environmental effect are both large.
 
 ```{r}
 kendall_ClaytonOakes_twin_ace(ts$theta[1],ts$theta[2],K=10000) 
@@ -414,11 +430,12 @@ kendall_ClaytonOakes_twin_ace(ts$theta[1],ts$theta[2],K=10000)
 Family data 
 =============
 
-For family data, things are quite similar since we use only the pairwise structure.
-We show how the designs are specified.
+Family data work in much the same way, because only the pairwise structure is
+used. Here we show how to specify the designs.
 
-First we simulate data from an ACE model: 200 families each with two parents who share
-only the environment, and two children who share genes with their parents.
+We first simulate data from an ACE model with 200 families. Each family has two
+parents, who share only the environment, and two children, who share genes
+with their parents and with each other.
 
 ```{r}
 library(mets)
@@ -429,16 +446,17 @@ data$number <- c(1,2,3,4)
 data$child <- 1*(data$number==3)
 ```
 
-To set up the random effects some functions can be used. We here set up the ACE model
-that has 9 random effects with one shared environmental effect (the last random effect) and
-4 genetic random effects for each parent, with variance $\sigma_g^2/4$. 
+Helper functions set up the random effects. The ACE model for a family has 9
+random effects:
 
-The random effect is again set-up with an overall designmatrix because it is again the same for
-each subject for all comparisons across family members.  We below demonstrate how the model can 
-be specified in various other ways. 
+ * one shared environmental effect (the last random effect), and
 
-Each child share 2 genetic random effects with each parent, and also share 2 genetic random effects
-with his/her sibling.
+ * 8 genetic random effects, each with variance $\sigma_g^2/4$.
+
+As in the twin case, we use one design matrix for all subjects, since each person
+has the same design in every comparison with other family members. Each child
+shares 2 genetic random effects with each parent and 2 with the sibling. Below we
+show other ways to specify the same model.
 
 ```{r}
 out <- ace_family_design(data,member="type",id="cluster")
@@ -446,7 +464,7 @@ out$pardes
 head(out$des.rv,4)
 ```
 
-Then we fit the model 
+Now we fit the model.
 
 ```{r}
 pa <- phreg(Surv(time,status)~+1+cluster(cluster),data=data)
@@ -457,15 +475,12 @@ ts <- twostage(pa,data=data,clusters=data$cluster,var.par=1,var.link=0,theta=c(2
 summary(ts)
 ```
 
-The model can also be fitted by specifying the pairs that 
-one wants for the pairwise likelihood. This is done by
-specifying the pairs argument.  We start by considering all pairs as we also did before. 
+The model can also be fitted by choosing the pairs for the pairwise likelihood
+with the `pairs` argument. We start with all pairs, as before.
 
-All pairs can be written up by calling the familycluster_index
-function. 
-
-There are <!-- TODO: insert pair count --> pairs to consider, and the first 6 pairs for the first family 
-is written out here. 
+The function `familycluster_index` lists all pairs. Each family has 6 pairs
+(1200 pairs for the 200 families), and below we print the first 6 pairs of the
+first family.
 
 ```{r}
 # now specify fitting via specific pairs 
@@ -476,7 +491,7 @@ pairs <- matrix(mm$familypairindex,ncol=2,byrow=TRUE)
 head(pairs,n=6)
 ```
 
-Then fitting the model using only specified pairs
+Now we fit the model using only the specified pairs.
 
 ```{r}
 ts <- twostage(pa,data=data,clusters=data$cluster, theta=c(2,1),var.link=0,step=1.0,
@@ -484,9 +499,8 @@ ts <- twostage(pa,data=data,clusters=data$cluster, theta=c(2,1),var.link=0,step=
 summary(ts)
 ```
 
-Now we only use a random sample of the pairs by sampling these.  The pairs
-picked still refers to the data given in the data argument, and clusters (families)
-are also specified as before. 
+Next we use only a random sample of 200 pairs. The sampled pairs still refer to the
+rows of `data`, and the clusters (families) are specified as before.
 
 ```{r}
 ssid <- sort(sample(1:nrow(pairs),200))
@@ -496,15 +510,17 @@ tsd <- twostage(pa,data=data,clusters=data$cluster,
 summary(tsd)
 ```
 
-Sometimes one only has data from the pairs in addition to, for example,
-a cohort estimate of the marginal survival models. We now demonstrate how this
-is handled. Everything is essentially as before, except we need to organise the
-design differently compared to before, when we specified the design
-for everybody in the cohort. In addition, we do not bring in the
-uncertainty from the baseline in the estimates here; even though this is
-formally possible, when the data for the marginal model and the twostage model
-are not the same, we must specify that we do not want the
-decomposition for uncertainty due to the baseline (`baseline.iid=0`).
+### When only the pairs are available
+
+Sometimes you only have data for the pairs, together with a marginal survival
+model estimated from, for example, a whole cohort. The setup is essentially the
+same as before, except that the design must be organized for the pair data only,
+instead of for everyone in the cohort.
+
+We also have to decide how to treat the uncertainty from the baseline. Formally
+it can be included, but not when the data for the marginal model and for the
+two-stage model are different. In that case we must switch it off with
+`baseline.iid=0`.
 
 ```{r}
 ids <- sort(unique(c(pairs[ssid,])))
@@ -521,7 +537,7 @@ outid$pardes
 head(outid$des.rv)
 ```
 
-Now fitting the model using only the pair data. 
+Now we fit the model using only the pair data.
 
 ```{r}
 tsdid <- twostage(pa,data=dataid,clusters=dataid$cluster,theta=c(2,1)/10,var.link=0,baseline.iid=0,
@@ -535,18 +551,19 @@ summary(tsdidb)
 coef(tsdid)
 ```
 
-Estimates changed because we used either the marginal from the full-data, in which case 
-the standard errors did not reflect the uncertainty from the baseline, or the marginal estimated 
-from only the sub-sample in which case the marginals were slightly different.  
+The estimates differ between the fits for two reasons. In the first fit
+(`tsdid`) we used the marginal model from the full data, and the standard errors
+therefore ignore the uncertainty from the baseline. In the second fit
+(`tsdidb`) the marginal model was estimated from the sub-sample only, so the
+marginal estimates themselves are slightly different.
 
 
 Pairwise specification of random effects and variances 
 --------------------------------------------------------
 
-Now we illustrate how one can also directly specify the random.design and
-theta.design for each pair, rather than taking an overall specification that
-can be used for the whole family via the rows of the des.rv for the
-relevant pairs.  This can be much simpler in some situations. 
+We can also give the `random.design` and `theta.des` separately for each pair,
+instead of one overall specification for the whole family from which the rows
+of `des.rv` are taken for each pair. In some situations this is much simpler.
 
 ```{r}
 pair.types <-  matrix(dataid[c(t(pair.new)),"type"],byrow=T,ncol=2)
@@ -554,7 +571,7 @@ head(pair.new)
 head(pair.types)
 
 theta.des  <- rbind( c(rbind(c(1,0),c(1,0),c(0,1),c(0,0))),
-		c(rbind(c(0.5,0),c(0.5,0),c(0.5,0),c(0,1))))
+	c(rbind(c(0.5,0),c(0.5,0),c(0.5,0),c(0,1))))
 random.des <- rbind( 
         c(1,0,1,0),c(0,1,1,0),
         c(1,1,0,1),c(1,0,1,1))
@@ -563,54 +580,51 @@ mf <- 1*(pair.types[,1]=="mother" & pair.types[,2]=="father")
 pairs.new <- cbind(pair.new,(mf==1)*1+(mf==0)*3,(mf==1)*2+(mf==0)*4,(mf==1)*1+(mf==0)*2,(mf==1)*3+(mf==0)*4)
 ```
 
-pairs.new is a matrix with 
+The matrix `pairs.new` has one row per pair and six columns:
 
- * columns 1:2 giving the indices of the  data points
+ * columns 1 and 2: the row indices of the two family members in the data,
 
- * columns 3:4 giving the indices of the random.design for the different pairs
+ * columns 3 and 4: which rows of `random.design` describe the first and the
+   second member of the pair,
 
- * columns 5 giving the indices of the theta.des written as rows 
+ * column 5: which row of `theta.des` gives the variances of the random
+   effects for this pair,
 
- * columns 6 giving the number of random variables for this pair
+ * column 6: the number of random effects used for this pair.
 
-
-Looking at the first three rows. We see that the composite likehood is based on data-points (1,2),
-(3,4) and (5,6), these are  (mother, father), (mother, child), and (father, child), respectively. 
-
+Look at the first three rows. The composite likelihood uses the data points
+(1,2), (3,4) and (5,6). These are a (mother, father), a (mother, child) and a
+(father, child) pair, respectively.
 
 ```{r}
 head(pairs.new[1:3,])
 head(dataid)
 ```
 
-The random effects for these are specified from random effects with design read from the random.design, using
-the rows (1,2), (3,4) and (3,4), respectively, and with random effects that have variances given by 
-theta.des rows, 1,2, and 2 respectively in the three cases. 
-For the first pair (1,2), the random vectors and their variances are given by, 
-(mother, father) pair, 
+The random effects of these three pairs are read from the rows (1,2), (3,4) and
+(3,4) of `random.design`, and their variances from rows 1, 2 and 2 of `theta.des`.
+
+**Mother/father pair.** The random-effects design and the variances for the first
+pair are
 
 ```{r}
 random.des[1,]
 random.des[2,]
 matrix(theta.des[1,],4,2)
 ```
-thus sharing only the third random effect with variance $\sigma_e^2$ and
-having two non-shared random effects with variances $\sigma_g^2$, and finally
-a last 4th random effect with variance $0$ that thus could have been omitted. 
+The two share only the third random effect, with variance $\sigma_e^2$. Each also
+has a non-shared random effect with variance $\sigma_g^2$. The fourth random effect
+has variance $0$ and could have been left out.
 
+Each row of `theta.des` has length (maximum number of random effects) $\times$
+(number of parameters). Here that is 4 $\times$ 2 = 8. Rows for pairs
+that need fewer random effects are padded with zeros, as for pairs that do not
+share genetic effects.
 
-The length of all rows of theta.des
-are the maximum number of random effects $\times$ the number of parameters. 
-These two numbers are given in the call. In this case 4 $\times$ 2. 
-So theta.des has rows of length $8$, possibly including some 0's for rows
-not relevant due to fewer random effects, as is the case here for pairs 
-that do not share genetic effects.
-
-
-Now considering the parent and their child, they are 
-thus sharing the first random effect with variance $0.5 \sigma_g^2$ then there are 
-two non-shared random effects with variances $0.5 \sigma_g^2$, and finally a shared 
-environment with variance $\sigma_e^2$. 
+**Parent/child pair.** A parent and a child share the first random effect, with
+variance $0.5 \sigma_g^2$. They each have a non-shared random effect with
+variance $0.5 \sigma_g^2$. Finally they share an environmental effect with
+variance $\sigma_e^2$.
 
 ```{r}
 head(dataid)
@@ -619,7 +633,7 @@ random.des[3,]
 random.des[4,]
 ```
 
-And fitting again the same model as before 
+Now we fit the same model again.
 
 ```{r}
 tsdid2 <- twostage(pa,data=dataid,clusters=dataid$cluster,
@@ -631,7 +645,10 @@ tsdid2$theta
 tsdid$theta
 ```
 
-Finally the same model structure can be setup based on a Kinship coefficient. 
+### Specifying the design with the kinship coefficient
+
+The same model can be set up from the kinship coefficient, the proportion of
+genes shared by a pair.
 
 ```{r}
 kinship  <- rep(0.5,nrow(pair.types))
@@ -641,7 +658,7 @@ head(kinship,n=10)
 out <- make_pairwise_design(pair.new,kinship,type="ace") 
 ```
 
-Same output as before 
+The output is the same as before.
 
 ```{r}
 tsdid3 <- twostage(pa,data=dataid,clusters=dataid$cluster,
@@ -652,7 +669,7 @@ tsdid2$theta
 tsdid$theta
 ```
 
-Now fitting the AE model without the "C" component for shared environment: 
+Now we fit the AE model, which leaves out the "C" component for shared environment:
 
 ```{r}
 outae <- make_pairwise_design(pair.new,kinship,type="ae") 
@@ -666,13 +683,14 @@ summary(tsdid4)
 Pairwise dependence modelling 
 ------------------------------
 
-We now illustrate how to estimate all pairwise associations between different
-family-members using the twostage function. They key is specify the pairs for
-the composite likelihood directly  and then the associated design-matrix
-design therefore follows the pairs and is a matrix where its row is given as
-the third column in the pairs argument. 
+We now show how to estimate the dependence for each *type* of family pair
+(mother/father, mother/child, and so on) with `twostage`, without
+imposing an ACE structure. The key is to specify the pairs of the composite
+likelihood directly. The design matrix for the dependence parameters then has one
+row per pair. We tell the function which row belongs to which pair by adding
+the row number as the third column of the `pairs` argument.
 
-First we get the pairs to be considered
+First we find the pairs.
 
 
 ```{r}
@@ -690,7 +708,7 @@ dim(pairs)
 head(pairs,12)
 ```
 
-Now we construct the design matrix related to the pairs 
+Now we construct the design matrix for the pairs, with one column per pair type.
 
 ```{r}
  dtypes <- interaction( data[pairs[,1],"type"], data[pairs[,2],"type"])
@@ -700,7 +718,7 @@ Now we construct the design matrix related to the pairs
  head(dm)
 ```
 
-Then we fit the model: 
+Then we fit the model:
 
 ```{r}
 pa <- phreg(Surv(time,status)~cluster(cluster),data)
@@ -709,43 +727,44 @@ tsp <- twostage(pa,data=data,theta.des=dm,pairs=cbind(pairs,1:nrow(dm)),se.clust
 summary(tsp)
 ```
 
-We note that mother-father pairs have the smallest correlation since they share only the environmental random effect, whereas
-other pairs have a similar correlation (in fact the same, due to how the data were simulated), consisting of
-half the genetic effect plus the shared environmental effect.
+Mother/father pairs have the smallest dependence, because they share only the
+environmental random effect. All other pair types have similar dependence
+(in fact exactly the same, because of how the data were simulated): half of the
+genetic effect plus the shared environmental effect.
 
 
-Univariate plackett model twostage models 
+Univariate Plackett two-stage models 
 ============================================
 
-The copula known as the Plackett distribution (Plackett, 1965; Anderson et al., 1992; Ghosh et al., 2006), is on the form
+The Plackett copula (Plackett, 1965; Anderson et al., 1992; Ghosh et al., 2006) is
 \begin{align}
   C(u,v; \theta) =
   \begin{cases}
-    \frac{ S - (S^2 - 4 u v \theta (\theta-a))}{2 (\theta -1)} & \mbox{ if } \theta \ne 1 \\
+    \frac{ S - \sqrt{S^2 - 4 u v \theta (\theta-1)}}{2 (\theta -1)} & \mbox{ if } \theta \ne 1 \\
     u v & \mbox{ if } \theta = 1
   \end{cases}
 \end{align}
-with $S=1+(\theta-1) (u + v)$.  With marginals $S_i$ we now define the
-bivariate survival function as $C(u_1,u_2)=H(S_1(t_1),S_2(t_2))$ with
+with $S=1+(\theta-1) (u + v)$. Given marginal survival functions $S_1$ and $S_2$,
+the bivariate survival function is $S(t_1,t_2)=C(u_1,u_2)$ with
 $u_i=S_i(t_i)$.
 
-The dependence parameter $\theta$ has the nice interpretation that the
-it is equivalent to the odds-ratio of all $2 \times 2$ tables for
-surviving past any cut of the plane $(t_1,t_2)$, that is
+The dependence parameter $\theta$ has a simple interpretation: it is the
+**odds ratio** of the $2 \times 2$ table obtained by splitting the
+plane at any point $(t_1,t_2)$, and it is the same for every choice of
+$(t_1,t_2)$:
 $$
-\theta = \frac{ P(T_1 > t_1 | T_2 >t_2) P(T_1 \leq t_1 | T_2>t_2) }{P(T_1 > t_1 | T_2 \leq t_2) P(T_1 \leq t_1 | T_2 \leq t_2 ) }.
+\theta = \frac{ P(T_1 > t_1 | T_2 >t_2) / P(T_1 \leq t_1 | T_2>t_2) }{P(T_1 > t_1 | T_2 \leq t_2) / P(T_1 \leq t_1 | T_2 \leq t_2 ) }.
 $$
 
-One additional nice feature of the odds-ratio measure it that it is
-directly linked to the Spearman correlation, $\rho$, that can be
-computed as
+The odds ratio is also directly linked to the Spearman correlation $\rho$,
 \begin{align}
-  \frac{\theta+1}{\theta -1} - \frac{2 \theta}{(\theta-1)^2} \log(\theta)
+  \rho = \frac{\theta+1}{\theta -1} - \frac{2 \theta}{(\theta-1)^2} \log(\theta)
 \end{align}
-when $\theta \ne 1$, if $\theta=1$ then $\rho=0$.
+when $\theta \ne 1$. If $\theta=1$, then $\rho=0$.
 
-
-This model has one more free parameter than the Clayton-Oakes model.
+Unlike the Clayton-Oakes model, the Plackett model does not tie the dependence to a
+frailty. Its dependence parameter is an odds ratio that
+is constant over the plane.
 
 ```{r}
  library(mets)
@@ -774,7 +793,8 @@ This model has one more free parameter than the Clayton-Oakes model.
  summary(fitcoa)
 ```
  
- With a regression design 
+The odds ratio can also depend on covariates through a regression design. Here
+we let it differ between adults and non-adults.
 
 ```{r}
  mm <- model.matrix(~-1+factor(adult),diabetes)
@@ -784,6 +804,9 @@ This model has one more free parameter than the Clayton-Oakes model.
  summary(fitp)
 ```
  
+The piecewise constant cross-hazard ratio model can also be fitted with the
+Plackett model, here on simulated data.
+
 ```{r}
  # Piecewise constant cross hazards ratio modelling
 
