@@ -98,10 +98,10 @@ Two types of estimators are available:
   solving \deqn{X \int E(Y(t)| T>s)/G_c(s) d \hat M_c}.
 }
 
-Alternatively, \code{logitIPCW} performs a standard logistic regression with 
-IPCW weights applied directly to the likelihood. Thus solving 
-\deqn{ X  I(min(T_i,t) < G_i)/G_c(min(T_i ,t)) ( I(T \leq t, \epsilon=1 ) - expit( X^T beta)) = 0 } 
-a standard logistic regression with IPCW weights.
+Alternatively, \code{logitIPCW} performs a standard logistic regression with
+IPCW weights applied directly to the likelihood. Thus solving \deqn{ X
+I(min(T_i,t) < G_i)/G_c(min(T_i ,t)) ( I(T \leq t, \epsilon=1 ) - expit( X^T
+beta)) = 0 } a standard logistic regression with IPCW weights.
 
 The variance estimation is based on squared influence functions, with options 
 for naive variance (assuming known censoring) and robust variance (accounting 
@@ -109,14 +109,21 @@ for censoring model estimation).
 
 Censoring model may depend on strata (cens.model=~strata(gX)). 
 
-The outcome can also be numeric or a factor and then the estimatingestimating equations are solved with this response without IPCW adjustments. 
-Finally, we may also specify Ydirect that then are used for solving the equations wiht IPCW adjusment.
+The outcome can also be numeric or a factor and then the
+estimatingestimating equations are solved with this response without IPCW
+adjustments. Finally, we may also specify Ydirect that then are used for
+solving the equations wiht IPCW adjusment.
 }
 \section{References}{
 
 \itemize{
-  \item Blanche PF, Holt A, Scheike T (2022). "On logistic regression with right censored data, with or without competing risks, and its use for estimating treatment effects." \emph{Lifetime data analysis}, 29, 441–482.
-  \item Scheike TH, Zhang MJ, Gerds TA (2008). "Predicting cumulative incidence probability by direct binomial regression." \emph{Biometrika}, 95(1), 205–220.
+  \item Blanche PF, Holt A, Scheike T (2022). "On logistic regression with
+right censored data, with or without competing risks,
+and its use for estimating treatment effects." \emph{Lifetime data analysis},
+29, 441–482.
+  \item Scheike TH, Zhang MJ, Gerds TA (2008). "Predicting cumulative
+incidence probability by direct binomial regression." \emph{Biometrika},
+95(1), 205–220.
 }
 }
 

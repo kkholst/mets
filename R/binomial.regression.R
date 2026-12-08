@@ -18,10 +18,10 @@
 ##'   solving \deqn{X \int E(Y(t)| T>s)/G_c(s) d \hat M_c}.
 ##' }
 ##'
-##' Alternatively, \code{logitIPCW} performs a standard logistic regression with 
-##' IPCW weights applied directly to the likelihood. Thus solving 
-##' \deqn{ X  I(min(T_i,t) < G_i)/G_c(min(T_i ,t)) ( I(T \leq t, \epsilon=1 ) - expit( X^T beta)) = 0 } 
-##' a standard logistic regression with IPCW weights.
+##' Alternatively, \code{logitIPCW} performs a standard logistic regression with
+##' IPCW weights applied directly to the likelihood. Thus solving \deqn{ X
+##' I(min(T_i,t) < G_i)/G_c(min(T_i ,t)) ( I(T \leq t, \epsilon=1 ) - expit( X^T
+##' beta)) = 0 } a standard logistic regression with IPCW weights.
 ##'
 ##' The variance estimation is based on squared influence functions, with options 
 ##' for naive variance (assuming known censoring) and robust variance (accounting 
@@ -29,12 +29,20 @@
 ##'
 ##' Censoring model may depend on strata (cens.model=~strata(gX)). 
 ##'
-##' The outcome can also be numeric or a factor and then the estimatingestimating equations are solved with this response without IPCW adjustments. 
-##' Finally, we may also specify Ydirect that then are used for solving the equations wiht IPCW adjusment.
+##' The outcome can also be numeric or a factor and then the
+##' estimatingestimating equations are solved with this response without IPCW
+##' adjustments. Finally, we may also specify Ydirect that then are used for
+##' solving the equations wiht IPCW adjusment.
+##'
 ##' @section References:
 ##' \itemize{
-##'   \item Blanche PF, Holt A, Scheike T (2022). "On logistic regression with right censored data, with or without competing risks, and its use for estimating treatment effects." \emph{Lifetime data analysis}, 29, 441–482.
-##'   \item Scheike TH, Zhang MJ, Gerds TA (2008). "Predicting cumulative incidence probability by direct binomial regression." \emph{Biometrika}, 95(1), 205–220.
+##'   \item Blanche PF, Holt A, Scheike T (2022). "On logistic regression with
+##' right censored data, with or without competing risks,
+##' and its use for estimating treatment effects." \emph{Lifetime data analysis},
+##' 29, 441–482.
+##'   \item Scheike TH, Zhang MJ, Gerds TA (2008). "Predicting cumulative
+##' incidence probability by direct binomial regression." \emph{Biometrika},
+##' 95(1), 205–220.
 ##' }
 ##'
 ##' @param formula A formula object specifying the outcome and covariates. 
@@ -273,7 +281,6 @@ binreg <- function(formula,data,cause=1,time=NULL,beta=NULL,type=c("II","I"),
     
   # }}}
 
-  expit  <- function(z) 1/(1+exp(-z)) ## expit
 
   p <- ncol(X)
   if (is.null(beta)) beta <- rep(0,p)
@@ -363,7 +370,7 @@ lp <- c(X %*% pp+offset)
          D2logl <- c(weights)*X2
          Dlogl <- weights*X*c(Y-p)
     } else if (model[1]=="logit") {
-	p <- expit(lp)
+	p <- lava::expit(lp)
         if (monotone) {
            D2logl <- c(weights*p/(1+exp(lp)))*X2
            Dlogl <- weights*X*c(Y-p)
@@ -528,7 +535,7 @@ IC.binreg <- function(x, type = c("coef", "DR", "G"), ...) { ## {{{
 
   # Default override for ATE objects
   if (inherits(x, "ATE") && missing(type)) {
-    type <- c("DR", "G")
+    type <- if (is.null(x$crossfit)) c("DR", "G") else "DR"
   }
 
   type <- match.arg(type, several.ok = TRUE)
@@ -592,6 +599,7 @@ if (!is.null(object$riskDR))  {
 ###    rownames(difG) <- "differenceG"
     marginalG <- rbind(marginalG,difG) 
     res <- c(res,list(ateG=marginalG,ateDR=marginalDR))
+    if (!is.null(object$crossfit)) res$crossfit <- object$crossfit[c("nfolds","rep","stratify")]
 
     if (!is.null(object$attc)) {
     attc <- estimate(coef=object$attc,vcov=object$var.attc)$coefmat
@@ -631,6 +639,10 @@ cat(sprintf("Regression: outcome = %s, link = %s\n\n", x$outcome, x$model[1]))
 
  ## for binreg ATE
  if (!is.null(x$ateDR)) {
+    if (!is.null(x$crossfit)) {
+	cat(sprintf("Outcome model: cross-fitted learner (folds = %d, rep = %d%s)\n\n",
+	   x$crossfit$nfolds,x$crossfit$rep,if (isTRUE(x$crossfit$stratify)) ", stratified" else ""))
+    }
     cat("Average Treatment effects (G-formula) :\n")
     printCoefmat(x$ateG,...)
     cat("\n")
@@ -671,7 +683,7 @@ predict.binreg <- function(object,newdata=NULL,se=TRUE,pred.iid=FALSE,level=0.95
 
   if (object$model[1]=="logit") {
   lp <- c(Z %*% object$coef)
-  p <- expit(lp)
+  p <- lava::expit(lp)
   preds <- p
   alpha <- 1-level
 
@@ -797,7 +809,6 @@ binregt <- function(formula,data,cause=1,time=NULL,beta=NULL,
       cens.strata <- resC$strata[order(resC$ord)]
       cens.nstrata <- resC$nstrata
   } else formC <- NULL
-  expit  <- function(z) 1/(1+exp(-z)) ## expit
 
   if (length(time)>1) {
       Yt <- outer(exit,time,"<=") 
@@ -822,7 +833,7 @@ obj <- function(pp,all=FALSE)
 
 lp <- c(X[,-1,drop=FALSE] %*% pp[-seq(1,ppt)])
 lp <- outer(lp,pp[1:ppt],"+")
-p <- expit(lp)
+p <- lava::expit(lp)
 ploglik <- sum(weights*(Y-p)^2)
 
 Dloglt <- weights*(Y-p)
@@ -1019,7 +1030,6 @@ logitIPCW <- function(formula,data,cause=1,time=NULL,beta=NULL,
       cens.strata <- resC$strata[order(resC$ord)]
       cens.nstrata <- resC$nstrata
   } else formC <- NULL
-  expit  <- function(z) 1/(1+exp(-z)) ## expit
 
   if (is.null(beta)) beta <- rep(0,ncol(X))
   p <- ncol(X)
@@ -1065,7 +1075,7 @@ lp <- c(X %*% pp+offset)
 	 p <- lp
          D2logl <- c(weights)*X2
      } else if (model[1]=="logit") {
-	p <- expit(lp)
+	p <- lava::expit(lp)
         D2logl <- c(weights*p/(1+exp(lp)))*X2
      } else stop("link functions must be logit,exp,lin\n") 
 ploglik <- sum(weights*(Y-p)^2)
@@ -1129,7 +1139,7 @@ if (length(dots)==0) {
     weights <- weights[ord]
     offset <- offset[ord]
     lp <- c(X %*% val$coef+offset)
-    p <- expit(lp)
+    p <- lava::expit(lp)
     Yglm <- weights*c(Y[ord]-p) # *(exit<=time)
 
     xx <- resC$cox.prep
@@ -1207,19 +1217,50 @@ if (length(dots)==0) {
 ##' when estimating the mean outcome for the treated group.
 ##'
 ##' The outcome can also be numeric or a factor and then the estimating equations are solved with this response without IPCW adjustments. 
+##'
+##' @section Cross-fitted outcome models: When \code{formula} is a
+##'   \code{targeted::learner} (e.g., \code{targeted::learner_glm} or an
+##'   ensemble from \code{targeted::learner_sl}) with an \code{Event} response,
+##'   e.g. \code{Event(time,status)~A+X}, the outcome model \eqn{m_a(X)} used in
+##'   the double robust estimator is given by cross-fitted predictions from the
+##'   learner. The treatment variable is then given by the left-hand side of
+##'   \code{treat.model}, and a cluster structure can be given by
+##'   \code{cluster()} in \code{treat.model}, e.g. \code{A~1+cluster(id)}. The
+##'   learner is fitted to the IPCW response \eqn{\Delta(\min(T,t)) Y /
+##'   G_c(\min(T,t)-)} on the observed treatment and covariates, where \eqn{Y}
+##'   is defined by the \code{Event} response and \code{outcome}. With
+##'   \code{stratify=FALSE} the treatment variable should be among the
+##'   covariates of the learner and predictions are made by setting the
+##'   treatment to each level. With \code{stratify=TRUE} the learner is fitted
+##'   separately within each treatment arm. The folds are constructed by cluster
+##'   and balanced across treatment arms. The censoring model and the propensity
+##'   score model are not cross-fitted (including the censoring augmentation with
+##'   \code{typeATE="II"}). Since the score is orthogonal with respect to the
+##'   outcome model, the outcome model does not contribute to the influence
+##'   function of the double robust estimator. This requires a correctly
+##'   specified treatment model, as in randomized trials where any (also
+##'   misspecified) learner gives consistent estimates and valid standard
+##'   errors, and the learner only affects efficiency.
+##'
 ##' @section References:
 ##' \itemize{
-##'   \item Blanche PF, Holt A, Scheike T (2022). "On logistic regression with right censored data, with or without competing risks, and its use for estimating treatment effects." \emph{Lifetime Data Analysis}, 29, 441–482.
+##'   \item Blanche PF, Holt A, Scheike T (2022). "On logistic regression with
+##' right censored data, with or without competing risks, and its use for
+##' estimating treatment effects." \emph{Lifetime Data Analysis}, 29, 441–482.
 ##' }
 ##'
 ##' @param formula A formula object specifying the outcome and covariates (see \code{coxph}). 
-##'   The first covariate should be the treatment variable coded as a factor.
+##'   The first covariate should be the treatment variable coded as a factor. 
+##'   Alternatively a \code{targeted::learner} object (e.g., \code{targeted::learner_sl}) 
+##'   with an \code{Event} response, that is then used as cross-fitted outcome model 
+##'   (see section on cross-fitted outcome models). Requires the \code{targeted} package.
 ##' @param data A data frame containing the variables in the formula.
 ##' @param cause Numeric scalar indicating the cause of interest for competing risks.
 ##' @param time Numeric scalar indicating the time point of interest.
 ##' @param beta Optional numeric vector of starting values for the coefficients.
 ##' @param treat.model A formula specifying the logistic treatment model given covariates 
-##'   (e.g., \code{treatment ~ covariate1 + covariate2}).
+##'   (e.g., \code{treatment ~ covariate1 + covariate2}). Must specify the treatment when 
+##'   \code{formula} is a learner.
 ##' @param cens.model A formula specifying the censoring model. Only stratified Cox models 
 ##'   without covariates are supported (e.g., \code{~ strata(group)}).
 ##' @param offset Optional numeric vector of offsets for the partial likelihood.
@@ -1247,6 +1288,12 @@ if (length(dots)==0) {
 ##'   estimating equation) or \code{"I"} (standard).
 ##' @param ... Additional arguments passed to lower-level functions (e.g., \code{binreg} 
 ##'   that fits the outcome model).
+##' @param nfolds Number of folds for cross-fitting when \code{formula} is a learner (1 means no 
+##'   cross-fitting), or a list of indices (rows of \code{data}) defining the folds.
+##' @param rep Number of repetitions of the cross-fitting, the predictions are averaged over the repetitions.
+##' @param stratify Logical. If \code{TRUE}, the learner is fitted separately for each treatment arm.
+##' @param calibration.model Optional formula (e.g., \code{~1}) for linear calibration of the 
+##'   cross-fitted predictions within each treatment arm (as in \code{targeted::cate}).
 ##'
 ##' @return An object of class \code{c("binreg", "ATE")} containing:
 ##' \item{coef}{Estimated coefficients from the outcome model.}
@@ -1277,15 +1324,70 @@ if (length(dots)==0) {
 ##' summary(brsi)
 ##' head(brs$riskDR.iid)
 ##' head(brs$riskG.iid)
+##'
+##' ## cross-fitted ensemble outcome model 
+##' if (requireNamespace("targeted",quietly=TRUE)) {
+##'  sl <- targeted::learner_sl(list(
+##'          glm=targeted::learner_glm(Event(time,cause) ~ tcell.f + platelet+age),
+##'          glmi=targeted::learner_glm(Event(time,cause) ~ tcell.f * (platelet + age))),
+##'        nfolds=5)
+##'  set.seed(1)
+##'  brsl <- binregATE(sl, bmt, time=50, cause=1,
+##'                    treat.model = tcell.f ~ platelet + age, nfolds=5)
+##'  summary(brsl)
+##' }
 ##' @seealso [kumarsim()] [kumarsimRCT()]
 ##' @aliases logitIPCWATE logitATE normalATE
 ##' @export
-binregATE <- function(formula,data,cause=1,time=NULL,beta=NULL,treat.model=~+1,cens.model=~+1,
-   offset=NULL,weights=NULL,cens.weights=NULL,se=TRUE,type=c("II","I"),
+binregATE <- function(formula, data, cause=1,
+                      time=NULL, beta=NULL,
+                      treat.model=~+1, cens.model=~+1,
+                      offset=NULL, weights=NULL, cens.weights=NULL,
+                      se=TRUE, type=c("II", "I"),
    kaplan.meier=TRUE,cens.code=0,no.opt=FALSE,method="nr",augmentation=NULL,
-   outcome=c("cif","rmst","rmtl"),model=c("default","logit","exp","lin"),Ydirect=NULL,typeATE="II",...)
+   outcome=c("cif","rmst","rmtl"),model=c("default","logit","exp","lin"),Ydirect=NULL,typeATE="II",...,
+   nfolds=5L,rep=1L,stratify=FALSE,calibration.model=NULL)
 {## {{{
   cl <- match.call()
+  ## {{{ learner for outcome model: Event-response of learner, treatment from treat.model 
+  learner <- NULL
+  if (inherits(formula,"learner")) {
+     if (!requireNamespace("targeted",quietly=TRUE)) {
+       stop("package 'targeted' is required when 'formula' is a learner\n")
+     }
+     learner <- formula
+     lform <- learner$formula
+     if (!inherits(lform, "formula") || length(lform)!=3) {
+       stop("learner must have a formula with an Event response, e.g. Event(time,status)~A+X\n")
+     }
+     lhs <- eval(lform[[2]], data, environment(lform))
+     if (!inherits(lhs, c("Event","Surv"))) {
+       stop("response of learner must be an Event or Surv object, e.g. Event(time,status)~A+X\n")
+     }
+     if (length(treat.model)!=3) {
+       stop("'treat.model' must specify the treatment when 'formula' is a learner, e.g. A~1\n")
+     }
+     treat.name <- all.vars(treat.model[[2]])
+     if (length(treat.name)!=1) {
+       stop("left-hand side of 'treat.model' must be the treatment variable\n")
+     }
+     ## cluster structure from treat.model 
+     ttreat <- terms(treat.model, specials="cluster")
+     clust.terms <- attr(ttreat, "specials")$cluster
+     rhs <- treat.name
+     if (!is.null(clust.terms)) {
+	 rhs <- c(rhs, deparse(attr(ttreat, "variables")[[clust.terms[1]+1]]))
+	 treat.model <- drop.specials(treat.model, "cluster")
+     }
+     formula <- reformulate(rhs,response=lform[[2]],env=environment(lform))
+     lvars <- all.vars(lform[[3]])
+     if (!stratify && !any(c(treat.name, ".") %in% lvars)) {
+       warning("treatment '",  treat.name,
+               "' not among covariates of learner, use stratify=TRUE or add treatment to learner\n")
+     }
+  }
+  data.learner <- data
+  ## }}}
 ## {{{  reading design 
     des <- proc_design(
         formula,
@@ -1318,8 +1420,6 @@ binregATE <- function(formula,data,cause=1,time=NULL,beta=NULL,treat.model=~+1,c
   } else weights <- des.weights
 
   ## }}} 
-
-  expit  <- function(z) 1/(1+exp(-z)) ## expit
 
   p <- ncol(X)
   if (is.null(beta)) beta <- rep(0,p)
@@ -1384,7 +1484,8 @@ binregATE <- function(formula,data,cause=1,time=NULL,beta=NULL,treat.model=~+1,c
 
 }  else { ### numeric outcome or factor coded as numeric 
 	    if (!(is.numeric(Y) | is.factor(Y))) stop("must be Event object, numeric, or a factor\n"); 
-            if (is.factor(Y)) {nY <- nlevels(Y); Y <- as.numeric(Y)-1;                                          outcome <- "factor"; Yf <- TRUE} else outcome <- "numeric"
+        if (is.factor(Y)) {nY <- nlevels(Y); Y <- as.numeric(Y)-1;
+          outcome <- "factor"; Yf <- TRUE } else outcome <- "numeric"
 	    cens.weights <- rep(1,nrow(X))
 	    obs  <- 1
 	    se  <- FALSE
@@ -1438,7 +1539,7 @@ if (nlev==2) {
    treat <- glm(treat.model,data,family="binomial")
    iidalpha <- iid(treat,id=id)
    lpa <- treat$linear.predictors 
-   pal <- expit(lpa)
+   pal <- lava::expit(lpa)
    pal <-cbind(1-pal,pal)
    ppp <- (pal/pal[,1])
    spp <- 1/pal[,1]
@@ -1462,10 +1563,25 @@ if (nlev==2) {
    Dp <- c()
    for (i in seq(nlev-1)) Dp <- cbind(Dp,Xtreat*ppp[,i+1]*Dppy/spp^2);  
    DPai <- -1*Dp/pA^2
+
+   ## cross-fitted outcome model E(Y_ipcw | A=a, X) based on targeted::learner
+   crossfit <- NULL
+   if (!is.null(learner)) {
+      ## response variables are removed from the learner data to avoid leakage 
+      crossfit <- binregATE_crossfit(learner,data.learner,y=c(Y),
+		     treat.name=treat.name,nlevs=nlevs,idclust=idclust,
+		     nfolds=nfolds,rep=rep,stratify=stratify,
+		     calibration.model=calibration.model,
+		     drop.vars=setdiff(all.vars(formula[[2]]),treat.name))
+      qmat <- crossfit$pred
+   }
+
+   if (is.null(crossfit)) {
    p1lp <-   X %*% val$coef+offset
-   if (model[1]=="logit") { p1 <- expit(p1lp) } else {
+   if (model[1]=="logit") { p1 <- lava::expit(p1lp) } else {
     if (model[1]=="exp") { p1 <- exp(p1lp); } else { p1 <- p1lp;}
    }
+   } else p1 <- qmat[cbind(seq_len(nrow(qmat)),ntreatvar)]
 
 
 k <- 0
@@ -1478,13 +1594,18 @@ xlev <- lapply(datA,levels)
 a <- nlevs[1]
 for (a in nlevs) {# {{{
 	k <- k+1
+	if (is.null(crossfit)) {
 	datA[,treat.name] <- a
 	Xa <- model.matrix(formulanc,datA,xlev=xlev)
         lpa <- Xa %*% val$coef+offset
 	if (model[1]=="logit") {
-	   ma <- expit(lpa); Dma  <-  Xa*c(ma/(1+exp(lpa)))
+	   ma <- lava::expit(lpa); Dma  <-  Xa*c(ma/(1+exp(lpa)))
 	} else {
 	    if (model[1]=="exp") { ma <- exp(lpa);  Dma<-c(ma)*Xa; } else { ma <- lpa; Dma <- Xa }
+	}
+	} else {
+	   ## orthogonal score, cross-fitted outcome model does not contribute to iid
+           ma <- qmat[,k]; Dma <- matrix(0,length(ma),ncol(val$iid))
 	}
 	paka <- pal[,k]
 	riska <- cbind(riska,((treatvar==a)/paka)*(Y-ma)+ma)
@@ -1513,7 +1634,7 @@ augmentationATE <- 0
     cens.weights <- cens.weights[ord]
     lp <- c(X %*% val$coef+offset)
     obs <- obs[ord]
-    p <- expit(lp)
+    p <- lava::expit(lp)
 
   Y <- Y[ord]
   Yc <- matrix(Y,ncol=1)
@@ -1625,6 +1746,8 @@ val$var.difriskDR <- mm$vcov
 val$se.difriskDR <- diag(val$var.difriskDR)^.5
 
 riskG.iid <- apply(riskG.iid,2,sumstrata,idclust,nclust)
+## no influence function for plug-in estimator with cross-fitted learner
+if (!is.null(crossfit)) riskG.iid[] <- NA
 ###
 val$riskG.iid <- riskG.iid
 val$var.riskG <- crossprod(val$riskG.iid)
@@ -1644,385 +1767,149 @@ if (!is.null(call.id)) {
 }
 ## }}}
 
+if (!is.null(crossfit)) {
+   val$learner <- crossfit$learner
+   val$response.pred <- qmat
+   colnames(val$response.pred) <- names(val$riskDR)
+   val$crossfit <- crossfit[c("nfolds","rep","stratify","calibration.model","folds")]
+}
+
   class(val) <- c("binreg","ATE")
   return(val)
 }# }}}
 
-###binregATE <- function(formula,data,cause=1,time=NULL,beta=NULL,treat.model=~+1,cens.model=~+1,
-###   offset=NULL,weights=NULL,cens.weights=NULL,se=TRUE,type=c("II","I"),
-###   kaplan.meier=TRUE,cens.code=0,no.opt=FALSE,method="nr",augmentation=NULL,
-###   outcome=c("cif","rmst","rmtl"),model=c("default","logit","exp","lin"),Ydirect=NULL,typeATE="II",...)
-###{## {{{
-###  cl <- match.call()
-##### {{{  reading design 
-###    des <- proc_design(
-###        formula,
-###        data = data,
-###        specials = c("offset", "weights", "cluster"),
-###        intercept = TRUE
-###    )
-###    Y <- des$y
-###
-###        X <- des$x
-###    des.weights <- des$weights
-###    des.offset  <- des$offset
-###    id      <- des$cluster
-###
-### call.id <- id;
-### conid <- construct_id(id,nrow(X),namesX=rownames(X))
-### name.id <- conid$name.id; id <- conid$id; nid <- conid$nid
-### idclust <- id; nclust <- nid
-###
-### ## take each data-record with its own iid or organize after idclust later 
-### nid <- length(id); 
-### id <- 0:(nid-1); 
-###
-###  ## take offset and weight first from formula, but then from arguments
-###  if (is.null(des.offset)) {
-###	  if (is.null(offset)) offset <- rep(0,length(exit)) 
-###  } else offset <- des.offset
-###  if (is.null(des.weights)) {
-###	  if (is.null(weights)) weights <- rep(1,length(exit)) 
-###  } else weights <- des.weights
-###
-###  ## }}} 
-###
-###  if (inherits(Y, c("Event", "Surv"))) { ## {{{ 
-###    if (ncol(Y) == 2) {
-###        exit <- Y[, 1]
-###        entry <- rep(0, nrow(Y))
-###        status <- Y[, 2]
-###    } else {
-###        entry <- Y[, 1]
-###        exit <- Y[, 2]
-###        status <- Y[, 3]
-###    }
-###
-###  ## {{{ setting up status, response, censoring model 
-###  if (is.null(time)) stop("Must give time for logistic modelling \n"); 
-###  statusC <- (status %in%cens.code) 
-###  statusE <- (status %in% cause) & (exit<= time) 
-###  if (sum(statusE)==0) warning("No events of type 1 before time \n"); 
-###  kmt <- kaplan.meier
-###  ucauses  <-  sort(unique(status))
-###  ccc <- which(ucauses %in% cens.code)
-###  if (length(ccc)==0) Causes <- ucauses else Causes <- ucauses[-ccc]
-###  competing  <-  (length(Causes)>1) 
-###
-###  statusC <- (status %in%cens.code) 
-###  data$id__ <- id 
-###  data$exit <- exit
-###  data$statusC <- statusC 
-###  n <- length(exit)
-###  cens.strata <- cens.nstrata <- NULL 
-###
-###  call.cw <- cens.weights
-###  if (is.null(cens.weights))  {
-###      formC <- update.formula(cens.model,Surv(exit,statusC)~ . +cluster(id__))
-###      resC <- phreg(formC,data)
-###      if (resC$p>0) kmt <- FALSE
-###      exittime <- pmin(exit,time)
-###      cens.weights <- suppressWarnings(predict(resC,data,times=exittime,individual.time=TRUE,se=FALSE,km=kmt,tminus=TRUE)$surv)
-###      ## strata from original data 
-###      cens.strata <- resC$strata[order(resC$ord)]
-###      cens.nstrata <- resC$nstrata
-###  } else formC <- NULL
-###  expit  <- function(z) 1/(1+exp(-z)) ## expit
-###
-###  p <- ncol(X)
-###  if (is.null(beta)) beta <- rep(0,p)
-###  X <-  as.matrix(X)
-###  ###  X2  <- .Call("vecMatMat",X,X)$vXZ
-###  X2  <- .Call("vecCPMat",X)$XX
-###  ###
-###  ucauses  <-  sort(unique(status))
-###  ccc <- which(ucauses %in% cens.code)
-###  if (length(ccc)>=1) Causes <- ucauses[-ccc] else Causes <- ucauses
-###  obs <- (exit<=time & (status %in% Causes)) | (exit>=time)
-###
-### if (!is.null(Ydirect)) Y <-  Ydirect*obs/cens.weights else {
-###     if (outcome[1]=="cif") Y <- c((status %in% cause)*(exit<=time)/cens.weights)
-###     else { if (!competing) {
-###	     if (outcome[1]=="rmst") Y <-  c(pmin(exit,time)*obs)/cens.weights 
-###	     else Y <-  c((time-pmin(exit,time))*obs)/cens.weights 
-###            } else Y <- c((status %in% cause)*(time-pmin(exit,time))*obs)/cens.weights
-###     }
-###  }
-### nevent <- sum((status %in% cause)*(exit<=time))
-###
-###
-###}  else { ### numeric outcome or factor coded as numeric 
-###	    if (!(is.numeric(Y) | is.factor(Y))) stop("must be Event object, numeric, or a factor\n"); 
-###	    if (is.factor(Y)) Y <- as.numeric(Y)-1
-###	    cens.weights <- rep(1,nrow(X))
-###	    obs  <- 1
-###	    se  <- FALSE
-###	    cens.code <- Causes <- cause <- time  <- 0
-###	    nevent <- nrow(X)
-###	    formC  <- NULL
-###	    cens.strata <- cens.nstrata <- NULL
-###
-###	    ## Ydirect rules over Y 
-###	    if (!is.null(Ydirect)) Y <- Ydirect
-###
-###	 ## default links
-###	 if (model[1]=="default") {
-###		 model <- "lin"
-###	 }
-###
-#### }}}
-###
-###
-##### change id from call to id__ to get ordering as data
-###formula <- drop.specials(formula,"cluster")
-###formula <- update(formula, .~.+cluster(id__))
-###
-###  val <- binreg(formula,data,cause=cause,time=time,beta=beta,type=type,
-###	cens.model=cens.model,se=se,kaplan.meier=kaplan.meier,
-###        offset=offset,weights=weights,cens.weights=call.cw,
-###        cens.code=cens.code,no.opt=no.opt,method=method,augmentation=augmentation,
-###        outcome=outcome[1],model=model[1],Ydirect=Ydirect,...)
-###
-###model <- val$model[1]
-###
-#### {{{ computation of ate, att, atc and their influence functions
-###
-###### treatment is rhs of treat.model 
-###if (length(all.vars(treat.model))==0) 
-###{ respformula  <-  as.formula( paste(all.vars(formula)[3],"~."))
-###  treat.model  <- update.formula(treat.model,respformula)
-######  cat("Using propensity score model :\n "); print(treat.model)
-###}
-###treat.name <-  all.vars(treat.model)[1]
-###treatvar <- data[,treat.name]
-###if (!is.factor(treatvar)) stop(paste("treatment=",treat.name," must be coded as factor \n",sep="")); 
-##### treatvar, 1,2,...,nlev or 1,2
-###nlev <- nlevels(treatvar)
-###nlevs <- levels(treatvar)
-######treatvar <- as.numeric(treatvar)
-###ntreatvar <- as.numeric(treatvar)
-###ytreat <- ntreatvar-1
-###
-##### dropping cluster here 
-###if (nlev==2) {
-###   treat.model <- drop.specials(treat.model,"cluster")
-###   treat <- glm(treat.model,data,family="binomial")
-###   iidalpha <- iid(treat,id=id)
-###   lpa <- treat$linear.predictors 
-###   pal <- expit(lpa)
-###   pal <-cbind(1-pal,pal)
-###   ppp <- (pal/pal[,1])
-###   spp <- 1/pal[,1]
-###} else {  
-###   treat.modelid <- update.formula(treat.model,.~.+cluster(id__))
-###   treat <- mlogit(treat.modelid,data)
-###   iidalpha <- iid(treat)
-###   pal <- predict(treat,data,se=0,response=FALSE)
-###   ppp <- (pal/pal[,1])
-###   spp <- 1/pal[,1]
-###}
-###
-###   ###########################################################
-###   ### computes derivative of D (1/Pa) propensity score 
-###   ###########################################################
-###   Xtreat <- model.matrix(treat.model,data)
-###   tvg2 <- 1*(ntreatvar>=2)
-###   pA <- c(mdi(pal, 1:length(treatvar), ntreatvar))
-###   pppy <- c(mdi(ppp,1:length(treatvar), ntreatvar))
-###   Dppy <-  (spp*tvg2-pppy) 
-###   Dp <- c()
-###   for (i in seq(nlev-1)) Dp <- cbind(Dp,Xtreat*ppp[,i+1]*Dppy/spp^2);  
-###   DPai <- -1*Dp/pA^2
-###   p1lp <-   X %*% val$coef+offset
-###   if (model[1]=="logit") { p1 <- expit(p1lp) } else {
-###    if (model[1]=="exp") { p1 <- exp(p1lp); } else { p1 <- p1lp;}
-###   }
-###
-###
-###k <- 0
-###DePsia <- DariskG <- DaPsia <- list(); 
-###pia <- Ya <- riskG <- riska <- c(); 
-###datA <- dkeep(data,x=all.vars(formula))
-###xlev <- lapply(datA,levels)
-###formulanc <- drop.specials(formula,"cluster")
-###a <- nlevs[1]
-###for (a in nlevs) {# {{{
-###	k <- k+1
-###	datA[,treat.name] <- a
-###	Xa <- model.matrix(formulanc[-2],datA,xlev=xlev)
-###        lpa <- Xa %*% val$coef+offset
-###	if (model[1]=="logit") {
-###	   ma <- expit(lpa); Dma  <-  Xa*c(ma/(1+exp(lpa)))
-###	} else {
-###	    if (model[1]=="exp") { ma <- exp(lpa);  Dma<-c(ma)*Xa; } else { ma <- lpa; Dma <- Xa }
-###	}
-###	paka <- pal[,k]
-###	riska <- cbind(riska,((treatvar==a)/paka)*(Y-ma)+ma)
-###	riskG <- cbind(riskG,ma)
-###	Ya <- cbind(Ya,Y*((treatvar==a)/paka))
-###	pia <- cbind(pia,((treatvar==a)/paka))
-###        DariskG[[k]] <- apply(Dma,2,sum)
-###        DePsia[[k]] <-  apply(Dma*(1-(treatvar==a)/paka),2,sum)
-###        DaPsia[[k]] <-  apply(DPai*(treatvar==a)*c(Y-p1),2,sum)
-###}# }}}
-###
-###augmentationATE <- 0
-### if (se) {## {{{ censoring adjustment of variance 
-###    ### order of sorted times
-###    ord <- resC$ord
-###    X <-  X[ord,,drop=FALSE]
-###    Xtreat <- Xtreat[ord,,drop=FALSE]
-###    ytreat <- ytreat[ord]
-###    status <- status[ord]
-###    exit <- exit[ord]
-###    weights <- weights[ord]
-###    offset <- offset[ord]
-###    Ya <- Ya[ord,]
-###    pal <- pal[ord]
-###    piaC <- pia[ord,]
-###    cens.weights <- cens.weights[ord]
-###    lp <- c(X %*% val$coef+offset)
-###    obs <- obs[ord]
-###    p <- expit(lp)
-###
-###  Y <- Y[ord]
-###  Yc <- matrix(Y,ncol=1)
-###
-### Y <- Y*weights 
-### xx <- resC$cox.prep
-### S0i2 <- S0i <- rep(0,length(xx$strata))
-### S0i[xx$jumps+1]  <- 1/resC$S0
-### S0i2[xx$jumps+1] <- 1/resC$S0^2
-### ## compute function h(s) = \sum_i X_i Y_i(t) I(s \leq T_i \leq t) 
-### ## to make \int h(s)/Ys  dM_i^C(s) 
-### has  <-  apply(Ya,2,revcumsumstrata,xx$strata,xx$nstrata)
-######    hattc  <-  apply(cbind(ytreat-pal*(1-ytreat)/(1-pal),-(1-ytreat)+(1-pal)*ytreat/pal)*Y,2,revcumsumstrata,xx$strata,xx$nstrata)
-###    ### Cens-Martingale as a function of time and for all subjects to handle strata 
-###    ## to make \int h(s)/Ys  dM_i^C(s)  = \int h(s)/Ys  dN_i^C(s) - dLambda_i^C(s)
-###    btime <- 1*(exit<time)
-###    IhdLamhas <- apply(has*S0i2*btime,2,cumsumstrata,xx$strata,xx$nstrata)
-###    Uas <- matrix(0,nrow(xx$X),ncol(has))
-###    Uas[xx$jumps+1,] <- (resC$jumptimes<time)*has[xx$jumps+1,] /c(resC$S0)
-###    MGtas <- (Uas[,drop=FALSE]-IhdLamhas)*c(xx$weights)
-###
-###    if (typeATE=="II") {
-###            h  <-  apply(Yc,2,revcumsumstrata,xx$strata,xx$nstrata)
-###	    IhdLam <- apply(h*S0i2*btime,2,cumsumstrata,xx$strata,xx$nstrata)
-###	    U <- matrix(0,nrow(xx$X),1)
-###	    U[xx$jumps+1,] <- (resC$jumptimes<time)*h[xx$jumps+1,]/c(resC$S0)
-###	    MGateII <- piaC*c(U[,drop=FALSE]-IhdLam)*c(xx$weights)
-###	    augmentationATE <- apply(MGateII,2,sum)
-###
-###	    hapi  <-  apply(piaC,2,revcumsumstrata,xx$strata,xx$nstrata)
-###	    IhaidLam <- apply(hapi*c(h)*S0i*S0i2*btime,2,cumsumstrata,xx$strata,xx$nstrata)
-###	    Uai <- matrix(0,nrow(xx$X),ncol(hapi))
-###	    Uai[xx$jumps+1,] <- (resC$jumptimes<time)*c(h[xx$jumps+1,])*hapi[xx$jumps+1,]/c(resC$S0)^2
-###	    MGait <- (Uai[,drop=FALSE]-IhaidLam)*c(xx$weights)
-###	    MGtII <- MGateII - MGait
-###    }
-###    ### Censoring Variance Adjustment \int h^2(s) / y.(s) d Lam_c(s) estimated by \int h^2(s) / y.(s)^2  d N.^C(s) 
-###    mid <- max(xx$id)+1
-###    MGCiidas <- apply(MGtas,2,sumstrata,xx$id,mid)
-###    if (typeATE=="II") {
-###        MGtII <-  apply(MGtII,2,sumstrata,xx$id,mid)
-###        MGCiidas  <-  MGCiidas+MGtII
-###    } else MGtII <- 0
-### 
-###  }  else { MGCiid <- MGCiidas <- 0 }
-##### }}}
-###
-###################################
-###### estimates risk, att, atc
-###################################
-######val$riskDR <- apply(riska,2,mean)
-###val$riskDR <- apply(riska,2,mean)+augmentationATE/nid
-###val$riskG<-  apply(riskG,2,mean)
-###names(val$riskDR) <- paste("treat",nlevs,sep="")
-###names(val$riskG) <- paste("treat",nlevs,sep="")
-###
-###################################
-##### iid's of marginal risk estimates 
-###################################
-###
-###k <- 1
-###iidrisk <- c()
-###riskG.iid <- c()
-###for (a in nlevs) {
-###	iidbasea <- c(sumstrata(riska[,k]-val$riskDR[k],id,nid))
-###	iidcifa <- c(DePsia[[k]] %*% t(val$iid))
-###	iidpala <- c(DaPsia[[k]] %*% t(iidalpha))
-###	if (se)  iidGca <- MGCiidas[,k] else iidGca<-0 
-###        ###
-###	iidriskDR <- (iidbasea+iidcifa+iidpala+iidGca)/nid
-###        iidrisk <- cbind(iidrisk,iidriskDR)
-###	iidriskG <- c(sumstrata(riskG[,k]-val$riskG[k],id,nid))
-###	iidriskG <- c(iidriskG)/nid+c(DariskG[[k]] %*% t(val$iid))/nid
-###        riskG.iid <- cbind(riskG.iid,iidriskG)
-###	k <- k+1
-###}
-#### }}}
-###
-###val$call.id <- call.id
-###val$name.id  <- name.id
-###val$id <- idclust
-###val$nid  <- nclust
-###
-#### {{{ output variances and se for ate; cluster correction
-###val$iid <- apply(val$iid,2,sumstrata,idclust,nclust)
-###robvar <- crossprod(val$iid)
-###val$var <-  val$robvar <- robvar
-###val$se.robust <- diag(robvar)^.5
-###val$se.coef <- diag(val$var)^.5
-###val$MGciid <- NULL
-###val$iid.naive <- NULL
-###
-##### outcome model from binreg
-###iidrisk <- apply(iidrisk,2,sumstrata,idclust,nclust)
-###val$var.riskDR <- crossprod(iidrisk); 
-###val$se.riskDR <- diag(val$var.riskDR)^.5
-###val$riskDR.iid <- iidrisk
-###
-###pdiff <- function(x) lava::contr(lapply(seq(x-1), function(z) seq(z,x)))
-###contrast <- -pdiff(length(nlevs))
-###nncont <- c()
-###for (k in seq_along(nlevs[-length(nlevs)])) nncont <-c(nncont, paste("treat:",nlevs[-seq(k)],"-",nlevs[k],sep="")) 
-###rownames(contrast) <- nncont
-###
-###mm <- estimate(coef=val$riskDR,vcov=val$var.riskDR,f=contrast)
-###val$difriskDR <- mm$coef 
-###names(val$difriskDR) <-  rownames(contrast) 
-###val$var.difriskDR <- mm$vcov 
-###val$se.difriskDR <- diag(val$var.difriskDR)^.5
-###
-###riskG.iid <- apply(riskG.iid,2,sumstrata,idclust,nclust)
-######
-###val$riskG.iid <- riskG.iid
-###val$var.riskG <- crossprod(val$riskG.iid)
-###val$se.riskG <- diag(val$var.riskG)^.5
-######
-###mm <- estimate(coef=val$riskG,vcov=val$var.riskG,f=contrast)
-###val$difriskG <- mm$coef 
-###names(val$difriskG) <-  rownames(contrast) 
-###val$var.difriskG <- mm$vcov 
-###val$se.difriskG <- diag(val$var.difriskG)^.5
-###
-######### DR-estimator, G add names to iid 
-###if (!is.null(call.id)) {
-###    val$riskDR.iid <- nameme(iidrisk,name.id)
-###    val$riskG.iid  <- nameme(riskG.iid,name.id)
-###    val$iid        <- nameme(val$iid,name.id)
-###}
-##### }}}
-###
-###  class(val) <- c("binreg","ATE")
-###  return(val)
-###}# }}}
-###  ## }}} 
+binregATE_crossfit <- function(learner,            # learner object
+                               data,               # data.frame
+                               y,                  # response (ipcw weighted outcome)
+                               treat.name,         # treatment name in data.frame
+                               nlevs,              # treatment levels
+                               idclust,            # cluster variable
+                               nfolds=5L,          # number of folds in cross-fit
+                               rep=1L,             # repeated cross-fitting
+                               stratify=FALSE,     # stratify learner by treatment
+                               calibration.model=NULL, # linear calibration
+                               drop.vars=NULL,
+                               yname="y_ipcw__") {# {{{
+  if (!is.function(learner$clone)) stop("'learner' must be a 'targeted::learner' object\n")
+
+  data <- as.data.frame(data)
+  n <- length(y)
+  if (nrow(data) != n) stop("'data' and response of learner do not match (missing values?)\n")
+  data <- data[, setdiff(colnames(data), drop.vars), drop=FALSE]
+  if (yname %in% colnames(data)) stop(paste("variable '", yname, "' not allowed in data\n", sep=""))
+  data[[yname]] <- y
+  ## Event response of learner replaced by IPCW response 
+  qmod <- learner$clone(deep=TRUE)
+  qmod$update(yname)
+
+  treat <- as.character(data[[treat.name]])
+  nlev <- length(nlevs)
+  clust <- idclust+1
+  nclust <- max(clust)
+
+  nrep <- max(as.integer(rep), 1L)
+  if (is.list(nfolds)) {
+     folds <- unname(lapply(nfolds,function(x) sort(as.integer(x))))
+     if (!identical(sort(unlist(folds, use.names=FALSE)), seq_len(n)))
+	 stop("'nfolds' list must be a partition of 1:nrow(data)\n")
+     if (nrep>1) {
+	 warning("'rep' is ignored when 'nfolds' is a list of folds\n")
+	 nrep <- 1L
+     }
+     K <- length(folds)
+  } else {
+     K <- max(as.integer(nfolds[1]), 1L)
+     if (K > nclust) stop("'nfolds' larger than number of clusters\n")
+     if (K==1 && nrep>1) nrep <- 1L
+  }
+
+  ## folds based on clusters and balanced across treatment arms
+  make_folds <- function() {
+     if (K==1) return(list(seq_len(n)))
+     carm <- treat[match(seq_len(nclust), clust)]
+     ord <- unlist(lapply(split(seq_len(nclust), carm),
+                          function(x) x[sample.int(length(x))]), use.names=FALSE)
+     cfold <- integer(nclust)
+     cfold[ord] <- rep_len(seq_len(K), nclust)
+     unname(split(seq_len(n), factor(cfold[clust], levels=seq_len(K))))
+  }
+
+  predict_mean <- function(model, newdata) {
+     pred <- model$predict(newdata=newdata)
+     if (NCOL(pred)>1L) pred <- pred[, 2L]
+     as.numeric(pred)
+  }
+
+  fit_fold <- function(fold) {
+    if (length(fold)==n) {
+      dtrain <- deval <- data
+    } else {
+      dtrain <- data[-fold,,drop=FALSE]
+      deval <- data[fold,,drop=FALSE]
+    }
+    res <- matrix(NA, nrow(deval), nlev)
+    if (!stratify) {
+      mod <- qmod$clone(deep=TRUE)
+      mod$estimate(dtrain)
+    }
+    for (k in seq_len(nlev)) {
+      if (stratify) {
+	     idx <- which(as.character(dtrain[[treat.name]])==nlevs[k])
+	     if (length(idx)==0) stop("no training data for treatment ", nlevs[k], " in fold\n")
+	     mod <- qmod$clone(deep=TRUE)
+	     mod$estimate(dtrain[idx, , drop=FALSE])
+      }
+      newd <- deval
+      newd[[treat.name]] <- factor(rep(nlevs[k], nrow(newd)), levels=nlevs)
+      res[, k] <- predict_mean(mod, newd)
+    }
+    res
+  }
+
+  if (!is.null(calibration.model)) {
+     Zc <- model.matrix(delete.response(terms(calibration.model)), data)
+     if (nrow(Zc) != n) stop("missing values in 'calibration.model' covariates\n")
+  }
+  ## linear calibration within each treatment arm, see targeted::cate
+  calibrate <- function(q) {
+     Z <- cbind(Zc, q)
+     for (k in seq_len(nlev)) {
+	 idx <- which(treat == nlevs[k])
+	 b <- lm.fit(Z[idx, , drop=FALSE], y[idx])$coefficients
+	 b[is.na(b)] <- 0
+	 q[, k] <- c(Z %*% b)
+     }
+     q
+  }
+
+  pred <- 0
+  for (r in seq_len(nrep)) {
+     if (!is.list(nfolds)) folds <- make_folds()
+     q <- matrix(NA, n, nlev)
+     for (f in folds) q[f, ] <- fit_fold(f)
+     if (any(!is.finite(q))) stop("non-finite predictions from learner\n")
+     if (!is.null(calibration.model)) q <- calibrate(q)
+     pred <- pred + q / nrep
+  }
+
+  list(pred = pred,
+       learner = qmod,
+       folds= if (nrep==1) folds else NULL,
+       nfolds = K,
+       rep = nrep,
+       stratify = stratify,
+       calibration.model = calibration.model)
+}# }}}
 
 
 ##' @export
 estimate.ATE  <- function(x,type=c("all","DR","G"),...)
 {
+if (!is.null(x$crossfit)) { 
+   ## G-estimator has no influence function with cross-fitted outcome model 
+   if (type[1]=="G") stop("no influence function for G-estimator with cross-fitted learner\n")
+   type <- "DR"
+}
 if (type[1]=="all") {
 iidGDR <- cbind(x$riskG.iid,x$riskDR.iid)
 coefs <- c(x$riskG,x$riskDR)
@@ -2293,7 +2180,7 @@ if (model[1]=="exp") {
     p <- lp
     D2logl <- c(weights)*X2
 } else if (model[1]=="logit") {
-   p <- expit(lp)
+   p <- lava::expit(lp)
    D2logl <- c(weights*p/(1+exp(lp)))*X2
 } 
 
@@ -2354,7 +2241,7 @@ Xtreat <- model.matrix(treat$formula,data)
 ytreat <- treat$y
 
 lpa <- treat$linear.predictors 
-pal <- expit(lpa)
+pal <- lava::expit(lpa)
 iidalpha <- iid(treat,id=id)
 
 ### treatment is rhs of treat.model 
@@ -2378,7 +2265,7 @@ if (model[1]=="exp") {
 } else if (model[1]=="lin") {
    p1 <- p1lp; p10 <- p10lp; p11 <- p11lp; 
 } else if (model[1]=="logit") {
-    p1 <- expit(p1lp); p10 <- expit(p10lp); p11 <- expit(p11lp);
+    p1 <- lava::expit(p1lp); p10 <- lava::expit(p10lp); p11 <- lava::expit(p11lp);
 } else stop("link functions must be logit,exp,lin\n") 
 
 Yorig <- Y
@@ -2433,7 +2320,7 @@ DdifriskG <- DriskG1-DriskG0
     offset <- offset[ord]
     cens.weights <- cens.weights[ord]
     lp <- c(X %*% val$coef+offset)
-    if (model[1]=="exp") { p <- exp(lp) } else if (model[1]=="lin") { p <- lp } else if (model[1]=="logit") {p <- expit(lp) } 
+    if (model[1]=="exp") { p <- exp(lp) } else if (model[1]=="lin") { p <- lp } else if (model[1]=="logit") {p <- lava::expit(lp) }
     Yglm <- weights*(Yout[ord]-p)
     Y <- Yout[ord]
 

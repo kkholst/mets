@@ -29,12 +29,19 @@ binregATE(
   model = c("default", "logit", "exp", "lin"),
   Ydirect = NULL,
   typeATE = "II",
-  ...
+  ...,
+  nfolds = 5L,
+  rep = 1L,
+  stratify = FALSE,
+  calibration.model = NULL
 )
 }
 \arguments{
 \item{formula}{A formula object specifying the outcome and covariates (see \code{coxph}). 
-The first covariate should be the treatment variable coded as a factor.}
+The first covariate should be the treatment variable coded as a factor. 
+Alternatively a \code{targeted::learner} object (e.g., \code{targeted::learner_sl}) 
+with an \code{Event} response, that is then used as cross-fitted outcome model 
+(see section on cross-fitted outcome models). Requires the \code{targeted} package.}
 
 \item{data}{A data frame containing the variables in the formula.}
 
@@ -45,7 +52,8 @@ The first covariate should be the treatment variable coded as a factor.}
 \item{beta}{Optional numeric vector of starting values for the coefficients.}
 
 \item{treat.model}{A formula specifying the logistic treatment model given covariates 
-(e.g., \code{treatment ~ covariate1 + covariate2}).}
+(e.g., \code{treatment ~ covariate1 + covariate2}). Must specify the treatment when 
+\code{formula} is a learner.}
 
 \item{cens.model}{A formula specifying the censoring model. Only stratified Cox models 
 without covariates are supported (e.g., \code{~ strata(group)}).}
@@ -89,6 +97,16 @@ estimating equation) or \code{"I"} (standard).}
 
 \item{...}{Additional arguments passed to lower-level functions (e.g., \code{binreg} 
 that fits the outcome model).}
+
+\item{nfolds}{Number of folds for cross-fitting when \code{formula} is a learner (1 means no 
+cross-fitting), or a list of indices (rows of \code{data}) defining the folds.}
+
+\item{rep}{Number of repetitions of the cross-fitting, the predictions are averaged over the repetitions.}
+
+\item{stratify}{Logical. If \code{TRUE}, the learner is fitted separately for each treatment arm.}
+
+\item{calibration.model}{Optional formula (e.g., \code{~1}) for linear calibration of the 
+cross-fitted predictions within each treatment arm (as in \code{targeted::cate}).}
 }
 \value{
 An object of class \code{c("binreg", "ATE")} containing:
@@ -129,10 +147,38 @@ when estimating the mean outcome for the treated group.
 
 The outcome can also be numeric or a factor and then the estimating equations are solved with this response without IPCW adjustments.
 }
+\section{Cross-fitted outcome models}{
+ When \code{formula} is a
+  \code{targeted::learner} (e.g., \code{targeted::learner_glm} or an
+  ensemble from \code{targeted::learner_sl}) with an \code{Event} response,
+  e.g. \code{Event(time,status)~A+X}, the outcome model \eqn{m_a(X)} used in
+  the double robust estimator is given by cross-fitted predictions from the
+  learner. The treatment variable is then given by the left-hand side of
+  \code{treat.model}, and a cluster structure can be given by
+  \code{cluster()} in \code{treat.model}, e.g. \code{A~1+cluster(id)}. The
+  learner is fitted to the IPCW response \eqn{\Delta(\min(T,t)) Y /
+  G_c(\min(T,t)-)} on the observed treatment and covariates, where \eqn{Y}
+  is defined by the \code{Event} response and \code{outcome}. With
+  \code{stratify=FALSE} the treatment variable should be among the
+  covariates of the learner and predictions are made by setting the
+  treatment to each level. With \code{stratify=TRUE} the learner is fitted
+  separately within each treatment arm. The folds are constructed by cluster
+  and balanced across treatment arms. The censoring model and the propensity
+  score model are not cross-fitted (including the censoring augmentation with
+  \code{typeATE="II"}). Since the score is orthogonal with respect to the
+  outcome model, the outcome model does not contribute to the influence
+  function of the double robust estimator. This requires a correctly
+  specified treatment model, as in randomized trials where any (also
+  misspecified) learner gives consistent estimates and valid standard
+  errors, and the learner only affects efficiency.
+}
+
 \section{References}{
 
 \itemize{
-  \item Blanche PF, Holt A, Scheike T (2022). "On logistic regression with right censored data, with or without competing risks, and its use for estimating treatment effects." \emph{Lifetime Data Analysis}, 29, 441–482.
+  \item Blanche PF, Holt A, Scheike T (2022). "On logistic regression with
+right censored data, with or without competing risks, and its use for
+estimating treatment effects." \emph{Lifetime Data Analysis}, 29, 441–482.
 }
 }
 
@@ -151,6 +197,18 @@ brsi <- binregATE(Event(time,cause)~tcell.f+tcell.f*platelet+tcell.f*age,bmt,tim
 summary(brsi)
 head(brs$riskDR.iid)
 head(brs$riskG.iid)
+
+## cross-fitted ensemble outcome model 
+if (requireNamespace("targeted",quietly=TRUE)) {
+ sl <- targeted::learner_sl(list(
+         glm=targeted::learner_glm(Event(time,cause) ~ tcell.f + platelet+age),
+         glmi=targeted::learner_glm(Event(time,cause) ~ tcell.f * (platelet + age))),
+       nfolds=5)
+ set.seed(1)
+ brsl <- binregATE(sl, bmt, time=50, cause=1,
+                   treat.model = tcell.f ~ platelet + age, nfolds=5)
+ summary(brsl)
+}
 }
 \seealso{
 \code{\link{binreg}}, \code{\link{logitIPCWATE}}, \code{\link{logitATE}}, 
