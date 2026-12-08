@@ -33,6 +33,7 @@ d <- simulate_illness_death(300, seed = 1)
 d$strata  <- d$cluster \%\% 2 
 fit <- aalen_johansen(Event(tstart, tstop, status) ~ trans(from, to) + cluster(cluster), data = d)
 summary(fit)
+plot(fit,type="pstate")
 fs <- aalen_johansen(Event(tstart, tstop, status) ~ trans(from, to) +
                      strata(strata) + cluster(cluster), data = d)
 pstate_at(fs,time=c(5,10))
