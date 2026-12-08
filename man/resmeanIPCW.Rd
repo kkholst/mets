@@ -8,50 +8,50 @@
 resmeanIPCW(formula, data, outcome = c("rmst", "rmtl"), ...)
 }
 \arguments{
-\item{formula}{Formula with an \code{Event} outcome (e.g., \code{Event(time, cause)}).}
+\item{formula}{Formula with an \code{Event} outcome (e.g., \code{Event(time,
+cause)}).}
 
 \item{data}{Data frame containing the variables.}
 
-\item{outcome}{Outcome type: \code{"rmst"} (Restricted Mean Survival Time) or 
-\code{"rmtl"} (Restricted Mean Time Lost).}
+\item{outcome}{Outcome type: \code{"rmst"} (Restricted Mean Survival Time)
+or \code{"rmtl"} (Restricted Mean Time Lost).}
 
-\item{...}{Additional arguments passed to \code{binreg}, such as \code{time}, \code{cause}, 
-\code{cens.model}, \code{model}, \code{type}, etc.}
+\item{...}{Additional arguments passed to \code{binreg}, such as
+\code{time}, \code{cause}, \code{cens.model}, \code{model}, \code{type},
+etc.}
 }
 \value{
 An object of class \code{"binreg"} containing:
-  \item{coef}{Coefficient estimates.}
-  \item{se}{Standard errors.}
-  \item{var}{Variance-covariance matrix.}
-  \item{iid}{Influence function decomposition.}
-  \item{naive.var}{Variance under known censoring model (if applicable).}
-  \item{time}{Time point used.}
-  \item{outcome}{Type of outcome analyzed.}
+  \item{coef}{Coefficient estimates.} \item{se}{Standard errors.}
+  \item{var}{Variance-covariance matrix.} \item{iid}{Influence function
+  decomposition.} \item{naive.var}{Variance under known censoring model (if
+  applicable).} \item{time}{Time point used.} \item{outcome}{Type of outcome
+  analyzed.}
 }
 \description{
-Provides a fast implementation of Inverse Probability of Censoring Weighting (IPCW) 
-regression for a single time point. It fits the model:
-\deqn{ E( \min(T, t) | X ) = \exp( X^T \beta) }
-or, in the case of competing risks data:
-\deqn{ E( I(\epsilon=1) (t - \min(T, t)) | X ) = \exp( X^T \beta) }
+Provides a fast implementation of Inverse Probability of Censoring Weighting
+(IPCW) regression for a single time point. It fits the model: \deqn{ E(
+\min(T, t) | X ) = \exp( X^T \beta) } or, in the case of competing risks
+data: \deqn{ E( I(\epsilon=1) (t - \min(T, t)) | X ) = \exp( X^T \beta) }
 which represents the "Years Lost Due to Cause" (RMTL).
 }
 \details{
 The method solves the binomial regression IPCW response estimating equation:
-\deqn{ X \left( \frac{\Delta(\min(T,t)) Y}{G_c(\min(T,t))} - \exp( X^T \beta) \right) = 0 }
-where \eqn{\Delta(\min(T,t)) = I(\min(T,t) \leq C)} is the indicator of being uncensored 
-at the time of interest.
+\deqn{ X \left( \frac{\Delta(\min(T,t)) Y}{G_c(\min(T,t))} - \exp( X^T
+\beta) \right) = 0 } where \eqn{\Delta(\min(T,t)) = I(\min(T,t) \leq C)} is
+the indicator of being uncensored at the time of interest.
 
-When the status variable is binary, the outcome is assumed to be \eqn{Y = \min(T,t)} (RMST).
-If the status has more than two levels (competing risks), the outcome is 
-\eqn{Y = (t - \min(T,t)) I(\text{status}=\text{cause})} (RMTL for a specific cause).
+When the status variable is binary, the outcome is assumed to be \eqn{Y =
+\min(T,t)} (RMST). If the status has more than two levels (competing risks),
+the outcome is \eqn{Y = (t - \min(T,t)) I(\text{status}=\text{cause})} (RMTL
+for a specific cause).
 
 The function supports:
 \itemize{
   \item \strong{IPCW Adjustment}: Weights by the inverse of the censoring survival probability.
-  \item \strong{Augmentation}: Can include an augmentation term (type="II" or "III") to improve efficiency 
+  \item \strong{Augmentation}: Can include an augmentation term (type="II" or "III") to improve efficiency
     and robustness (Double Robust estimation).
-  \item \strong{Variance Estimation}: Based on the influence function, including adjustments for 
+  \item \strong{Variance Estimation}: Based on the influence function, including adjustments for
     the estimation of the censoring model.
 }
 }
@@ -98,10 +98,12 @@ summary(rmc1)
 }
 }
 \references{
-Scheike, T. and Holst, K. K. (2024). Restricted mean time lost for survival and competing risks data using mets in R. WIP.
+Scheike, T. and Holst, K. K. (2026). Restricted mean time lost
+  for survival and competing risks data using mets in R. WIP.
 }
 \seealso{
-\code{\link{binreg}}, \code{\link{resmeanATE}}, \code{\link{rmstIPCW}}
+\code{\link{binreg}}, \code{\link{resmeanATE}},
+  \code{\link{rmstIPCW}}
 }
 \author{
 Thomas Scheike

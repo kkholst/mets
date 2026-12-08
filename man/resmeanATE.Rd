@@ -8,24 +8,30 @@
 resmeanATE(formula, data, model = "exp", outcome = c("rmst", "rmtl"), ...)
 }
 \arguments{
-\item{formula}{Formula with an \code{Event} outcome. The first covariate must be the treatment factor.}
+\item{formula}{Formula with an \code{Event} outcome. The first covariate
+must be the treatment factor. Alternatively a \code{targeted::learner}
+(e.g., a super learner from \code{targeted::learner_sl}) with an
+\code{Event} response that is used as a cross-fitted outcome model, then
+the treatment is given by \code{treat.model}, see \code{\link{binregATE}}.}
 
 \item{data}{Data frame.}
 
-\item{model}{Link function: \code{"exp"} (exponential) or \code{"lin"} (identity).}
+\item{model}{Link function: \code{"exp"} (exponential) or \code{"lin"}
+(identity).}
 
 \item{outcome}{Outcome type: \code{"rmst"} or \code{"rmtl"}.}
 
-\item{...}{Additional arguments passed to \code{binregATE}, such as \code{time}, \code{treat.model}, 
-\code{augmentR0}, \code{augmentC}, etc.}
+\item{...}{Additional arguments passed to \code{binregATE}, such as
+\code{time}, \code{treat.model}, \code{cens.model}, \code{typeATE}, and
+\code{nfolds}, \code{rep}, \code{stratify}, \code{calibration.model} for
+the cross-fitting when \code{formula} is a learner, see
+\code{\link{binregATE}}.}
 }
 \value{
 An object of class \code{"binregATE"} containing:
-  \item{riskG}{Simple IPCW estimator results.}
-  \item{riskDR}{Double Robust estimator results.}
-  \item{riskG.iid, riskDR.iid}{Influence functions.}
-  \item{coef}{Treatment effect estimates.}
-  \item{se}{Standard errors.}
+  \item{riskG}{Simple IPCW estimator results.} \item{riskDR}{Double Robust
+  estimator results.} \item{riskG.iid, riskDR.iid}{Influence functions.}
+  \item{coef}{Treatment effect estimates.} \item{se}{Standard errors.}
 }
 \description{
 Estimates the Average Treatment Effect (ATE) for Restricted Mean Survival Time (RMST) 
@@ -51,11 +57,25 @@ out1 <- resmeanATE(Event(time,cause)~tcell+platelet, data=bmt, cause=1, time=40,
                    treat.model=tcell~platelet, outcome="rmtl")
 summary(out1)
 
+## cross-fitted super learner for the outcome model (augmentation)
+if (requireNamespace("targeted",quietly=TRUE)) {
+  sl <- targeted::learner_sl(list(
+          lm=targeted::learner_glm(Event(time,event)~tcell+platelet+age),
+          gam=targeted::learner_gam(Event(time,event)~tcell+platelet+s(age))), nfolds=5)
+  set.seed(1)
+  out2 <- resmeanATE(sl, data=bmt, time=40, treat.model=tcell~1,
+                     cens.model=~strata(tcell), nfolds=5)
+  summary(out2)
+}
+
 }
 \references{
-Scheike, T. and Holst, K. K. (2024). Restricted mean time lost for survival and competing risks data using mets in R. WIP.
+Scheike, T. and Holst, K. K. (2026). Restricted mean time lost
+  for survival and competing risks data using mets in R. WIP.
 
-Scheike, T. and Tanaka, S. (2025). Restricted mean time lost ratio regression: Percentage of restricted mean time lost due to specific cause. WIP.
+Scheike, T. and Tanaka, S. (2025). Restricted mean time lost ratio
+regression: Percentage of restricted mean time lost due to specific cause.
+WIP.
 }
 \seealso{
 \code{\link{binregATE}}, \code{\link{ratioATE}}

@@ -1,48 +1,49 @@
 ##' Restricted IPCW Mean for Censored Survival Data
 ##'
-##' Provides a fast implementation of Inverse Probability of Censoring Weighting (IPCW) 
-##' regression for a single time point. It fits the model:
-##' \deqn{ E( \min(T, t) | X ) = \exp( X^T \beta) }
-##' or, in the case of competing risks data:
-##' \deqn{ E( I(\epsilon=1) (t - \min(T, t)) | X ) = \exp( X^T \beta) }
+##' Provides a fast implementation of Inverse Probability of Censoring Weighting
+##' (IPCW) regression for a single time point. It fits the model: \deqn{ E(
+##' \min(T, t) | X ) = \exp( X^T \beta) } or, in the case of competing risks
+##' data: \deqn{ E( I(\epsilon=1) (t - \min(T, t)) | X ) = \exp( X^T \beta) }
 ##' which represents the "Years Lost Due to Cause" (RMTL).
 ##'
 ##' The method solves the binomial regression IPCW response estimating equation:
-##' \deqn{ X \left( \frac{\Delta(\min(T,t)) Y}{G_c(\min(T,t))} - \exp( X^T \beta) \right) = 0 }
-##' where \eqn{\Delta(\min(T,t)) = I(\min(T,t) \leq C)} is the indicator of being uncensored 
-##' at the time of interest.
+##' \deqn{ X \left( \frac{\Delta(\min(T,t)) Y}{G_c(\min(T,t))} - \exp( X^T
+##' \beta) \right) = 0 } where \eqn{\Delta(\min(T,t)) = I(\min(T,t) \leq C)} is
+##' the indicator of being uncensored at the time of interest.
 ##'
-##' When the status variable is binary, the outcome is assumed to be \eqn{Y = \min(T,t)} (RMST).
-##' If the status has more than two levels (competing risks), the outcome is 
-##' \eqn{Y = (t - \min(T,t)) I(\text{status}=\text{cause})} (RMTL for a specific cause).
+##' When the status variable is binary, the outcome is assumed to be \eqn{Y =
+##' \min(T,t)} (RMST). If the status has more than two levels (competing risks),
+##' the outcome is \eqn{Y = (t - \min(T,t)) I(\text{status}=\text{cause})} (RMTL
+##' for a specific cause).
 ##'
 ##' The function supports:
 ##' \itemize{
 ##'   \item \strong{IPCW Adjustment}: Weights by the inverse of the censoring survival probability.
-##'   \item \strong{Augmentation}: Can include an augmentation term (type="II" or "III") to improve efficiency 
+##'   \item \strong{Augmentation}: Can include an augmentation term (type="II" or "III") to improve efficiency
 ##'     and robustness (Double Robust estimation).
-##'   \item \strong{Variance Estimation}: Based on the influence function, including adjustments for 
+##'   \item \strong{Variance Estimation}: Based on the influence function, including adjustments for
 ##'     the estimation of the censoring model.
 ##' }
 ##'
-##' @param formula Formula with an \code{Event} outcome (e.g., \code{Event(time, cause)}).
+##' @param formula Formula with an \code{Event} outcome (e.g., \code{Event(time,
+##'   cause)}).
 ##' @param data Data frame containing the variables.
-##' @param outcome Outcome type: \code{"rmst"} (Restricted Mean Survival Time) or 
-##'   \code{"rmtl"} (Restricted Mean Time Lost).
-##' @param ... Additional arguments passed to \code{binreg}, such as \code{time}, \code{cause}, 
-##'   \code{cens.model}, \code{model}, \code{type}, etc.
+##' @param outcome Outcome type: \code{"rmst"} (Restricted Mean Survival Time)
+##'   or \code{"rmtl"} (Restricted Mean Time Lost).
+##' @param ... Additional arguments passed to \code{binreg}, such as
+##'   \code{time}, \code{cause}, \code{cens.model}, \code{model}, \code{type},
+##'   etc.
 ##' @return An object of class \code{"binreg"} containing:
-##'   \item{coef}{Coefficient estimates.}
-##'   \item{se}{Standard errors.}
-##'   \item{var}{Variance-covariance matrix.}
-##'   \item{iid}{Influence function decomposition.}
-##'   \item{naive.var}{Variance under known censoring model (if applicable).}
-##'   \item{time}{Time point used.}
-##'   \item{outcome}{Type of outcome analyzed.}
+##'   \item{coef}{Coefficient estimates.} \item{se}{Standard errors.}
+##'   \item{var}{Variance-covariance matrix.} \item{iid}{Influence function
+##'   decomposition.} \item{naive.var}{Variance under known censoring model (if
+##'   applicable).} \item{time}{Time point used.} \item{outcome}{Type of outcome
+##'   analyzed.}
 ##' @author Thomas Scheike
-##' @references 
-##' Scheike, T. and Holst, K. K. (2024). Restricted mean time lost for survival and competing risks data using mets in R. WIP.
-##' @seealso \code{\link{binreg}}, \code{\link{resmeanATE}}, \code{\link{rmstIPCW}}
+##' @references Scheike, T. and Holst, K. K. (2026). Restricted mean time lost
+##'   for survival and competing risks data using mets in R. WIP.
+##' @seealso \code{\link{binreg}}, \code{\link{resmeanATE}},
+##'   \code{\link{rmstIPCW}}
 ##' @examples
 ##' data(bmt); bmt$time <- bmt$time+runif(nrow(bmt))*0.001
 ##' 
@@ -175,23 +176,31 @@ return(list(Mc=Mc,Xaugment=Xaugment,Faugment=Faugment,hXaugment=augment,h=h,hh=h
 ##' has more than two levels, multinomial logistic regression (mlogit) is used for propensity 
 ##' score modeling.
 ##'
-##' @param formula Formula with an \code{Event} outcome. The first covariate must be the treatment factor.
+##' @param formula Formula with an \code{Event} outcome. The first covariate
+##'   must be the treatment factor. Alternatively a \code{targeted::learner}
+##'   (e.g., a super learner from \code{targeted::learner_sl}) with an
+##'   \code{Event} response that is used as a cross-fitted outcome model, then
+##'   the treatment is given by \code{treat.model}, see \code{\link{binregATE}}.
 ##' @param data Data frame.
-##' @param model Link function: \code{"exp"} (exponential) or \code{"lin"} (identity).
+##' @param model Link function: \code{"exp"} (exponential) or \code{"lin"}
+##'   (identity).
 ##' @param outcome Outcome type: \code{"rmst"} or \code{"rmtl"}.
-##' @param ... Additional arguments passed to \code{binregATE}, such as \code{time}, \code{treat.model}, 
-##'   \code{augmentR0}, \code{augmentC}, etc.
+##' @param ... Additional arguments passed to \code{binregATE}, such as
+##'   \code{time}, \code{treat.model}, \code{cens.model}, \code{typeATE}, and
+##'   \code{nfolds}, \code{rep}, \code{stratify}, \code{calibration.model} for
+##'   the cross-fitting when \code{formula} is a learner, see
+##'   \code{\link{binregATE}}.
 ##' @return An object of class \code{"binregATE"} containing:
-##'   \item{riskG}{Simple IPCW estimator results.}
-##'   \item{riskDR}{Double Robust estimator results.}
-##'   \item{riskG.iid, riskDR.iid}{Influence functions.}
-##'   \item{coef}{Treatment effect estimates.}
-##'   \item{se}{Standard errors.}
+##'   \item{riskG}{Simple IPCW estimator results.} \item{riskDR}{Double Robust
+##'   estimator results.} \item{riskG.iid, riskDR.iid}{Influence functions.}
+##'   \item{coef}{Treatment effect estimates.} \item{se}{Standard errors.}
 ##' @author Thomas Scheike
-##' @references 
-##' Scheike, T. and Holst, K. K. (2024). Restricted mean time lost for survival and competing risks data using mets in R. WIP.
+##' @references Scheike, T. and Holst, K. K. (2026). Restricted mean time lost
+##'   for survival and competing risks data using mets in R. WIP.
 ##' 
-##' Scheike, T. and Tanaka, S. (2025). Restricted mean time lost ratio regression: Percentage of restricted mean time lost due to specific cause. WIP.
+##' Scheike, T. and Tanaka, S. (2025). Restricted mean time lost ratio
+##' regression: Percentage of restricted mean time lost due to specific cause.
+##' WIP.
 ##' @seealso \code{\link{binregATE}}, \code{\link{ratioATE}}
 ##' @examples
 ##' data(bmt); bmt$event <- bmt$cause!=0; dfactor(bmt) <- tcell~tcell
@@ -203,6 +212,17 @@ return(list(Mc=Mc,Xaugment=Xaugment,Faugment=Faugment,hXaugment=augment,h=h,hh=h
 ##' out1 <- resmeanATE(Event(time,cause)~tcell+platelet, data=bmt, cause=1, time=40,
 ##'                    treat.model=tcell~platelet, outcome="rmtl")
 ##' summary(out1)
+##' 
+##' ## cross-fitted super learner for the outcome model (augmentation)
+##' if (requireNamespace("targeted",quietly=TRUE)) {
+##'   sl <- targeted::learner_sl(list(
+##'           lm=targeted::learner_glm(Event(time,event)~tcell+platelet+age),
+##'           gam=targeted::learner_gam(Event(time,event)~tcell+platelet+s(age))), nfolds=5)
+##'   set.seed(1)
+##'   out2 <- resmeanATE(sl, data=bmt, time=40, treat.model=tcell~1,
+##'                      cens.model=~strata(tcell), nfolds=5)
+##'   summary(out2)
+##' }
 ##' 
 ##' @aliases rmstATE 
 ##' @export
@@ -242,9 +262,7 @@ return(out)
 ##' out1 <- resmeanATE(Event(time,cause)~tcell+platelet, data=bmt, cause=1, time=40, outcome="rmtl")
 ##' ratioATE(out, out1, h=log)
 ##' @export
-ratioATE <- function(rmtl, rmtl1, h=NULL, null=1)
-##' @export
-ratioATE <- function(rmtl,rmtl1,h=NULL,null=1) { ## {{{
+ratioATE <- function(rmtl, rmtl1, h=NULL, null=1) { ## {{{
 
 if (is.null(h)) h <- function(x) x
 
