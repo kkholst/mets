@@ -1222,14 +1222,18 @@ if (length(dots)==0) {
 ##'   \code{targeted::learner} (e.g., \code{targeted::learner_glm} or an
 ##'   ensemble from \code{targeted::learner_sl}) with an \code{Event} response,
 ##'   e.g. \code{Event(time,status)~A+X}, the outcome model \eqn{m_a(X)} used in
-##'   the double robust estimator is given by cross-fitted predictions from the
+##'   the RCT augmentation is given by cross-fitted predictions from the
 ##'   learner. The treatment variable is then given by the left-hand side of
 ##'   \code{treat.model}, and a cluster structure can be given by
 ##'   \code{cluster()} in \code{treat.model}, e.g. \code{A~1+cluster(id)}. The
 ##'   learner is fitted to the IPCW response \eqn{\Delta(\min(T,t)) Y /
 ##'   G_c(\min(T,t)-)} on the observed treatment and covariates, where \eqn{Y}
 ##'   is defined by the \code{Event} response and \code{outcome}. With
-##'   \code{stratify=FALSE} the treatment variable should be among the
+##'   \code{type="II"} (default) the response is augmented with the censoring
+##'   term \eqn{\int E(Y | T \geq s, S)/G_c(s,S) d \hat M_c(s)} of \code{binreg}
+##'   (with \eqn{S} the strata of \code{cens.model}), which has the same
+##'   conditional mean but tends to be less variable under censoring.
+##'   With \code{stratify=FALSE} the treatment variable should be among the
 ##'   covariates of the learner and predictions are made by setting the
 ##'   treatment to each level. With \code{stratify=TRUE} the learner is fitted
 ##'   separately within each treatment arm. The folds are constructed by cluster
@@ -1344,9 +1348,12 @@ binregATE <- function(formula, data, cause=1,
                       treat.model=~+1, cens.model=~+1,
                       offset=NULL, weights=NULL, cens.weights=NULL,
                       se=TRUE, type=c("II", "I"),
-   kaplan.meier=TRUE,cens.code=0,no.opt=FALSE,method="nr",augmentation=NULL,
-   outcome=c("cif","rmst","rmtl"),model=c("default","logit","exp","lin"),Ydirect=NULL,typeATE="II",...,
-   nfolds=5L,rep=1L,stratify=FALSE,calibration.model=NULL)
+                      kaplan.meier=TRUE, cens.code=0,
+                      no.opt=FALSE, method="nr", augmentation=NULL,
+                      outcome=c("cif", "rmst", "rmtl"),
+                      model=c("default", "logit", "exp", "lin"),
+                      Ydirect=NULL,typeATE="II",...,
+                      nfolds=5L, rep=1L, stratify=FALSE, calibration.model=NULL)
 {## {{{
   cl <- match.call()
   ## {{{ learner for outcome model: Event-response of learner, treatment from treat.model 
@@ -1567,8 +1574,11 @@ if (nlev==2) {
    ## cross-fitted outcome model E(Y_ipcw | A=a, X) based on targeted::learner
    crossfit <- NULL
    if (!is.null(learner)) {
+      ## type="II": response with censoring augmentation as in binreg 
+      yl <- c(Y)
+      if (type[1]=="II" && !is.null(formC)) yl <- yl+binreg_cens_augment(Y,resC,exit,time)
       ## response variables are removed from the learner data to avoid leakage 
-      crossfit <- binregATE_crossfit(learner,data.learner,y=c(Y),
+      crossfit <- binregATE_crossfit(learner,data.learner,y=yl,
 		     treat.name=treat.name,nlevs=nlevs,idclust=idclust,
 		     nfolds=nfolds,rep=rep,stratify=stratify,
 		     calibration.model=calibration.model,
@@ -1776,6 +1786,23 @@ if (!is.null(crossfit)) {
 
   class(val) <- c("binreg","ATE")
   return(val)
+}# }}}
+
+## censoring augmentation \int E(Y | T>=s)/G_c(s) dM_c(s) for each record (in data order), 
+## the per-record term of the type="II" estimating equation of binreg
+binreg_cens_augment <- function(Y,resC,exit,time) {# {{{
+  ord <- resC$ord
+  xx <- resC$cox.prep
+  S0i2 <- rep(0,length(xx$strata))
+  S0i2[xx$jumps+1] <- 1/resC$S0^2
+  btime <- 1*(exit[ord]<time)
+  hYt <- revcumsumstrata(c(Y)[ord],xx$strata,xx$nstrata)
+  IhdLam0 <- cumsumstrata(hYt*S0i2*btime,xx$strata,xx$nstrata)
+  U <- rep(0,length(xx$strata))
+  U[xx$jumps+1] <- (resC$jumptimes<time)*hYt[xx$jumps+1]/c(resC$S0)
+  aug <- numeric(length(ord))
+  aug[ord] <- c(U-IhdLam0)*c(xx$weights)
+  aug
 }# }}}
 
 binregATE_crossfit <- function(learner,            # learner object

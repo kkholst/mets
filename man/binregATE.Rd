@@ -152,14 +152,18 @@ The outcome can also be numeric or a factor and then the estimating equations ar
   \code{targeted::learner} (e.g., \code{targeted::learner_glm} or an
   ensemble from \code{targeted::learner_sl}) with an \code{Event} response,
   e.g. \code{Event(time,status)~A+X}, the outcome model \eqn{m_a(X)} used in
-  the double robust estimator is given by cross-fitted predictions from the
+  the RCT augmentation is given by cross-fitted predictions from the
   learner. The treatment variable is then given by the left-hand side of
   \code{treat.model}, and a cluster structure can be given by
   \code{cluster()} in \code{treat.model}, e.g. \code{A~1+cluster(id)}. The
   learner is fitted to the IPCW response \eqn{\Delta(\min(T,t)) Y /
   G_c(\min(T,t)-)} on the observed treatment and covariates, where \eqn{Y}
   is defined by the \code{Event} response and \code{outcome}. With
-  \code{stratify=FALSE} the treatment variable should be among the
+  \code{type="II"} (default) the response is augmented with the censoring
+  term \eqn{\int E(Y | T \geq s, S)/G_c(s,S) d \hat M_c(s)} of \code{binreg}
+  (with \eqn{S} the strata of \code{cens.model}), which has the same
+  conditional mean but tends to be less variable under censoring.
+  With \code{stratify=FALSE} the treatment variable should be among the
   covariates of the learner and predictions are made by setting the
   treatment to each level. With \code{stratify=TRUE} the learner is fitted
   separately within each treatment arm. The folds are constructed by cluster
