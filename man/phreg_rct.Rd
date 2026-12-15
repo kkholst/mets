@@ -26,13 +26,16 @@ phreg_rct(
   base.augment = FALSE,
   return.augmentR0 = FALSE,
   mlogit = FALSE,
+  cvfold = NULL,
+  min.risk = 10,
   ...
 )
 }
 \arguments{
 \item{formula}{Formula with \code{Surv} or \code{Event} outcome (see \code{coxph}) and 
 treatment variable (randomization 0/1). The treatment variable must be the first 
-covariate on the right-hand side.}
+covariate on the right-hand side, and a factor. Use \code{cluster(id)} for 
+recurrent events or other clustered data.}
 
 \item{data}{Data frame containing all variables referenced in the formula.}
 
@@ -41,10 +44,11 @@ covariate on the right-hand side.}
 \item{cens.code}{Numeric code for censoring in competing risks or recurrent events.}
 
 \item{typesR}{Character vector specifying augmentation types for randomization 
-(options: "R0" for baseline, "R1" for post-baseline, "R01" for both).}
+(options: "R0" for baseline, "R1" for post-baseline, "R01" for both). Only the types 
+for which the augmentation formula is given are used.}
 
 \item{typesC}{Character vector specifying augmentation types for censoring 
-(options: "C" for static, "dynC" for dynamic).}
+(options: "C" for static, "dynC" for dynamic). Used when \code{augmentC} is given.}
 
 \item{weights}{Weights to be used for \code{phreg}.}
 
@@ -52,19 +56,22 @@ covariate on the right-hand side.}
 
 \item{augmentR1}{Formula for the second randomization augmentation (e.g., \code{~age+sex}).}
 
-\item{augmentC}{Formula for the censoring augmentation (e.g., \code{~age+sex}).}
+\item{augmentC}{Formula for the censoring augmentation (e.g., \code{~age+sex}). Terms are 
+used for both the static and the dynamic censoring augmentation.}
 
 \item{treat.model}{Propensity score model formula (default is \code{~+1}, assuming RCT).}
 
 \item{RCT}{Logical; if FALSE, uses propensity score adjustment for marginal model.}
 
-\item{treat.var}{Variable indicating treatment times in two-stage randomization.}
+\item{treat.var}{Variable indicating treatment times in two-stage randomization 
+(1 on the records where a treatment is given).}
 
 \item{km}{Logical; use Kaplan-Meier for censoring weights (stratified on treatment).}
 
 \item{level}{Confidence level for intervals (default 0.95).}
 
-\item{cens.model}{Censoring model formula (default is \code{~strata(treatment)}).}
+\item{cens.model}{Censoring model formula (default is \code{~strata(treatment)}). 
+Can only contain strata when \code{dynC} is used.}
 
 \item{estpr}{Numeric code (1/0); estimate propensity scores or not (default TRUE).}
 
@@ -76,21 +83,38 @@ covariate on the right-hand side.}
 
 \item{mlogit}{Logical; use multinomial logistic regression for propensity scores.}
 
+\item{cvfold}{Cross-fitting of the dynamic censoring augmentation (\code{dynC}). 
+\code{NULL} (default) estimates the coefficients on all subjects. 
+A single number K (at least 2) gives K random folds over the ids (clusters). 
+A vector with one fold label for each row of \code{data} gives the 
+folds directly (for instance stratified on treatment); all records of an id must be in the same fold.
+Ignored without \code{augmentC}.}
+
+\item{min.risk}{Used with \code{cvfold}. The cross-fitted coefficient \eqn{\gamma_k(s)} is set to 
+zero (no augmentation) at times where fewer than \code{min.risk} times the number of augmentation terms 
+training subjects are at risk, since the regression is then unstable. Default 10.}
+
 \item{...}{Additional arguments passed to \code{phreg} function.}
 }
 \value{
 An object of class \code{"phreg_rct"} containing:
-  \item{coefs}{Coefficient estimates for the treatment effect.}
-  \item{iid}{Influence function (IID) decomposition for variance estimation.}
-  \item{AugR0, AugR1, AugCdyn, AugClt}{Augmentation terms for different strategies.}
-  \item{cumhaz}{Cumulative hazards.}
-  \item{var}{Variance-covariance matrix.}
-  \item{se}{Standard errors.}
-  \item{call}{Original function call.}
-  \item{formula}{Formula used.}
-  \item{data}{The data used (if requested).}
-  
-  The object includes results for different augmentation combinations (R0, R1, R01, C, dynC).
+  \item{marginal}{The marginal \code{phreg} fit without augmentation.}
+  \item{coefs}{Matrix with estimates, standard errors, confidence limits and p-values for the 
+     marginal model and each combination of augmentations (rows named \code{<typeR>_<typeC>:<variable>}).}
+  \item{iid}{List (named as the combinations of augmentations) with the influence functions of the 
+     augmented estimators, one row for each id.}
+  \item{var.beta}{List of variance-covariance matrices of the augmented estimators. For \code{dynC} 
+     with \code{cvfold} this is the squared influence function.}
+  \item{Cox.iid}{Influence function of the score of the marginal Cox model.}
+  \item{AugR0, AugR1, AugR01}{Randomization augmentation terms added to the score.}
+  \item{AugClt, AugCdyn}{Static and dynamic censoring augmentation terms added to the score. 
+     With \code{cvfold} \code{AugCdyn} is the cross-fitted augmentation.}
+  \item{AugC.iid, AugClt.iid}{Influence functions of the censoring augmentations.}
+  \item{cvfold}{The fold of each id used for the cross-fitting, \code{NULL} if not used.}
+  \item{cumhaz, se.cumhaz}{Baseline with R0 augmentation and standard errors (when \code{base.augment=TRUE}).}
+  \item{cumhaz.noAug, se.cumhaz.noAug}{Baseline without augmentation and standard errors.}
+  \item{formula, formulaC, treat.model}{Formulas used.}
+  \item{id, call.id, name.id}{Id's used.}
 }
 \description{
 Efficient implementation of the Lu-Tsiatis improvement using baseline covariates, 
@@ -106,6 +130,55 @@ randomizations and recurrent events (start,stop) with cluster structure.
 The method improves the efficiency of the log-rank test by utilizing auxiliary 
 baseline covariates to reduce variance, particularly useful in randomized clinical 
 trials (RCTs) where covariate adjustment can increase power.
+
+
+The marginal Cox model is fitted with \code{phreg} and its score has influence function 
+(per id) \code{ea}. The estimator is improved by adding augmentation terms 
+to the score, and the combinations of the augmentations are returned in 
+\code{coefs}, named \code{<typeR>_<typeC>:<variable>}.
+
+\strong{Randomization augmentation} (\code{typesR}). The score is regressed on 
+\eqn{(A-\pi) X}, where \eqn{A} is the randomization and \eqn{\pi} its probability. 
+\code{"R0"} uses \code{augmentR0} (baseline randomization), \code{"R1"} uses \code{augmentR1} 
+(second randomization, given at the times specified by \code{treat.var}), and \code{"R01"} uses both.
+
+\strong{Censoring augmentation} (\code{typesC}), requires \code{augmentC}. 
+\itemize{
+\item \code{"C"} the static Lu-Tsiatis censoring augmentation, a single regression 
+      of the score on the censoring martingale integrals. 
+\item \code{"dynC"} the dynamic censoring augmentation 
+ \deqn{\sum_i \int \gamma(s)^T (e_i - \bar e(s)) dM_i^c(s),}
+where \eqn{e_i} are the terms of \code{augmentC}, \eqn{\bar e(s)} their average among those 
+at risk at \eqn{s} (within strata of the censoring model), \eqn{M_i^c} is the censoring martingale, and 
+\deqn{\gamma(s) = Var(e | \mbox{at risk at } s)^{-1} Cov(e, U(s) | \mbox{at risk at } s)}
+is the regression, among those at risk at \eqn{s}, of the remaining Cox score  
+\eqn{U(s)=\int_s^\infty (Z-E) dM(t)} on the augmentation terms. 
+The censoring model can only contain strata, and defaults to \code{~strata(treatment)}. 
+}
+
+\strong{Cross-fitting of the dynamic augmentation} (\code{cvfold}). 
+By default \eqn{\gamma(s)} is estimated on all subjects, and the variance gain is then given 
+analytically. With many augmentation terms, or small samples, this in-sample 
+regression over-fits and the standard errors become too small. With 
+\code{cvfold} the ids are split in folds, and for subjects in fold \eqn{k} the coefficient 
+\eqn{\gamma_k(s)} is estimated from the subjects \emph{not} in fold \eqn{k} 
+(in the same censoring stratum). This is done in one pass:
+the risk-set sums of the training subjects are evaluated directly at all censoring jump 
+times, so \eqn{\gamma_k(s)} is available at every jump time and no interpolation from 
+the training to the test fold is needed. The remaining Cox score \eqn{U_i(s)} is computed once, 
+only the regression is cross-fitted. 
+The influence function of the cross-fitted augmentation includes the term from 
+estimating the censoring cumulative hazard, and the reported variance 
+for \code{dynC} is then the squared influence function (\code{crossprod} of 
+the iid of the augmented estimator), since the analytic gain 
+assumes in-sample coefficients. 
+With \code{cvfold=NULL} (default) nothing is changed. Only the \code{dynC} augmentation 
+is cross-fitted; the \code{R0}, \code{R1}, \code{R01} and static \code{C} augmentations 
+are unchanged. Cross-fitting is not implemented for two-stage randomizations (an error is given if 
+\code{treat.var} is used with \code{cvfold}). 
+
+The folds are random, so use \code{set.seed} for reproducible results. 
+A fold is never split within a cluster.
 }
 \examples{
 ## Lu, Tsiatis simulation
@@ -115,6 +188,10 @@ dfactor(data) <- Z.f~Z
 out <- phreg_rct(Surv(time,status)~Z.f,data=data,augmentR0=~X,augmentC=~factor(Z):X)
 summary(out)
 
+## cross-fitted dynamic censoring augmentation, 5 folds
+set.seed(1)
+outcv <- phreg_rct(Surv(time,status)~Z.f,data=data,augmentR0=~X,augmentC=~factor(Z):X,cvfold=5)
+summary(outcv)
 }
 \references{
 Lu, T. and Tsiatis, A. A. (2008), Improving the efficiency of the log-rank test using auxiliary covariates, Biometrika, 95, 679--694.

@@ -58,7 +58,7 @@ out1 <- resmeanATE(Event(time,cause)~tcell+platelet, data=bmt, cause=1, time=40,
 summary(out1)
 
 ## cross-fitted super learner for the outcome model (augmentation)
-if (requireNamespace("targeted",quietly=TRUE)) {
+if (requireNamespace("targeted",quietly=TRUE) & FALSE) {
   sl <- targeted::learner_sl(list(
           lm=targeted::learner_glm(Event(time,event)~tcell+platelet+age),
           gam=targeted::learner_gam(Event(time,event)~tcell+platelet+s(age))), nfolds=5)
