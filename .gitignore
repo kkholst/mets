@@ -80,3 +80,6 @@ doc
 Meta
 /doc/
 /Meta/
+
+/.quarto/
+**/*.quarto_ipynb

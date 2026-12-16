@@ -599,7 +599,7 @@ if (!is.null(object$riskDR))  {
 ###    rownames(difG) <- "differenceG"
     marginalG <- rbind(marginalG,difG) 
     res <- c(res,list(ateG=marginalG,ateDR=marginalDR))
-    if (!is.null(object$crossfit)) res$crossfit <- object$crossfit[c("nfolds","rep","stratify")]
+    if (!is.null(object$crossfit)) res$crossfit <- object$crossfit[c("nfolds","rep","stratify","cens.crossfit")]
 
     if (!is.null(object$attc)) {
     attc <- estimate(coef=object$attc,vcov=object$var.attc)$coefmat
@@ -640,8 +640,9 @@ cat(sprintf("Regression: outcome = %s, link = %s\n\n", x$outcome, x$model[1]))
  ## for binreg ATE
  if (!is.null(x$ateDR)) {
     if (!is.null(x$crossfit)) {
-	cat(sprintf("Outcome model: cross-fitted learner (folds = %d, rep = %d%s)\n\n",
-	   x$crossfit$nfolds,x$crossfit$rep,if (isTRUE(x$crossfit$stratify)) ", stratified" else ""))
+	cat(sprintf("Outcome model: cross-fitted learner (folds = %d, rep = %d%s%s)\n\n",
+	   x$crossfit$nfolds,x$crossfit$rep,if (isTRUE(x$crossfit$stratify)) ", stratified" else "",
+	   if (isTRUE(x$crossfit$cens.crossfit)) ", cross-fitted censoring" else ""))
     }
     cat("Average Treatment effects (G-formula) :\n")
     printCoefmat(x$ateG,...)
@@ -1298,6 +1299,9 @@ if (length(dots)==0) {
 ##' @param stratify Logical. If \code{TRUE}, the learner is fitted separately for each treatment arm.
 ##' @param calibration.model Optional formula (e.g., \code{~1}) for linear calibration of the 
 ##'   cross-fitted predictions within each treatment arm (as in \code{targeted::cate}).
+##' @param cens.crossfit Logical. If \code{TRUE}, the IPCW response used for training the learner 
+##'   is computed with the censoring model (\code{cens.model}) fitted on the training folds only. 
+##'   The estimator and its influence function use the censoring model fitted on all data.
 ##'
 ##' @return An object of class \code{c("binreg", "ATE")} containing:
 ##' \item{coef}{Estimated coefficients from the outcome model.}
@@ -1353,7 +1357,8 @@ binregATE <- function(formula, data, cause=1,
                       outcome=c("cif", "rmst", "rmtl"),
                       model=c("default", "logit", "exp", "lin"),
                       Ydirect=NULL,typeATE="II",...,
-                      nfolds=5L, rep=1L, stratify=FALSE, calibration.model=NULL)
+                      nfolds=5L, rep=1L, stratify=FALSE, calibration.model=NULL,
+                      cens.crossfit=FALSE)
 {## {{{
   cl <- match.call()
   ## {{{ learner for outcome model: Event-response of learner, treatment from treat.model 
@@ -1392,7 +1397,7 @@ binregATE <- function(formula, data, cause=1,
        warning("treatment '",  treat.name,
                "' not among covariates of learner, use stratify=TRUE or add treatment to learner\n")
      }
-  }
+  } else if (isTRUE(cens.crossfit)) warning("'cens.crossfit' only used when 'formula' is a learner\n")
   data.learner <- data
   ## }}}
 ## {{{  reading design 
@@ -1577,12 +1582,22 @@ if (nlev==2) {
       ## type="II": response with censoring augmentation as in binreg 
       yl <- c(Y)
       if (type[1]=="II" && !is.null(formC)) yl <- yl+binreg_cens_augment(Y,resC,exit,time)
+      ## response for training rows with censoring model fitted on training rows only 
+      ytrain <- NULL
+      if (isTRUE(cens.crossfit)) {
+         if (is.null(formC)) warning("'cens.crossfit' ignored when 'cens.weights' are given\n")
+         else ytrain <- function(tr) binreg_ipcw_response(data[tr,,drop=FALSE],formC,
+		     exit[tr],status[tr],time,outcome=outcome[1],cause=cause,Causes=Causes,
+		     competing=competing,kaplan.meier=kaplan.meier,
+		     Ydirect=if (!is.null(Ydirect)) Ydirect[tr],type=type[1])
+      }
       ## response variables are removed from the learner data to avoid leakage 
       crossfit <- binregATE_crossfit(learner,data.learner,y=yl,
 		     treat.name=treat.name,nlevs=nlevs,idclust=idclust,
 		     nfolds=nfolds,rep=rep,stratify=stratify,
 		     calibration.model=calibration.model,
-		     drop.vars=setdiff(all.vars(formula[[2]]),treat.name))
+		     drop.vars=setdiff(all.vars(formula[[2]]),treat.name),
+		     y.train=ytrain)
       qmat <- crossfit$pred
    }
 
@@ -1781,7 +1796,7 @@ if (!is.null(crossfit)) {
    val$learner <- crossfit$learner
    val$response.pred <- qmat
    colnames(val$response.pred) <- names(val$riskDR)
-   val$crossfit <- crossfit[c("nfolds","rep","stratify","calibration.model","folds")]
+   val$crossfit <- crossfit[c("nfolds","rep","stratify","calibration.model","folds","cens.crossfit")]
 }
 
   class(val) <- c("binreg","ATE")
@@ -1805,6 +1820,29 @@ binreg_cens_augment <- function(Y,resC,exit,time) {# {{{
   aug
 }# }}}
 
+## IPCW response of binregATE (with censoring augmentation for type="II") where the 
+## censoring model is fitted on 'data' only, used for training rows in cross-fitting 
+binreg_ipcw_response <- function(data,formC,exit,status,time,outcome,cause,Causes,competing,
+				 kaplan.meier=TRUE,Ydirect=NULL,type="II") {# {{{
+  data$id__ <- seq_len(nrow(data))-1
+  resC <- phreg(formC,data)
+  kmt <- kaplan.meier && resC$p==0
+  cens.weights <- suppressWarnings(predict(resC,data,times=pmin(exit,time),individual.time=TRUE,
+					   se=FALSE,km=kmt,tminus=TRUE)$surv)
+  obs <- (exit<=time & (status %in% Causes)) | (exit>=time)
+  if (!is.null(Ydirect)) Y <- Ydirect*obs/cens.weights else {
+     if (outcome=="cif") Y <- c((status %in% cause)*(exit<=time)/cens.weights)
+     else { if (!competing) {
+	     if (outcome=="rmst") Y <- c(pmin(exit,time)*obs)/cens.weights
+	     else Y <- c((time-pmin(exit,time))*obs)/cens.weights
+            } else Y <- c((status %in% cause)*(time-pmin(exit,time))*obs)/cens.weights
+     }
+  }
+  Y <- c(Y)
+  if (type=="II") Y <- Y+binreg_cens_augment(Y,resC,exit,time)
+  Y
+}# }}}
+
 binregATE_crossfit <- function(learner,            # learner object
                                data,               # data.frame
                                y,                  # response (ipcw weighted outcome)
@@ -1816,7 +1854,8 @@ binregATE_crossfit <- function(learner,            # learner object
                                stratify=FALSE,     # stratify learner by treatment
                                calibration.model=NULL, # linear calibration
                                drop.vars=NULL,
-                               yname="y_ipcw__") {# {{{
+                               yname="y_ipcw__",
+                               y.train=NULL) {     # function(rows) response for training rows # {{{
   if (!is.function(learner$clone)) stop("'learner' must be a 'targeted::learner' object\n")
 
   data <- as.data.frame(data)
@@ -1873,6 +1912,7 @@ binregATE_crossfit <- function(learner,            # learner object
     } else {
       dtrain <- data[-fold,,drop=FALSE]
       deval <- data[fold,,drop=FALSE]
+      if (!is.null(y.train)) dtrain[[yname]] <- y.train(seq_len(n)[-fold])
     }
     res <- matrix(NA, nrow(deval), nlev)
     if (!stratify) {
@@ -1925,7 +1965,8 @@ binregATE_crossfit <- function(learner,            # learner object
        nfolds = K,
        rep = nrep,
        stratify = stratify,
-       calibration.model = calibration.model)
+       calibration.model = calibration.model,
+       cens.crossfit = !is.null(y.train))
 }# }}}
 
 

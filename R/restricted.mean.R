@@ -187,7 +187,7 @@ return(list(Mc=Mc,Xaugment=Xaugment,Faugment=Faugment,hXaugment=augment,h=h,hh=h
 ##' @param outcome Outcome type: \code{"rmst"} or \code{"rmtl"}.
 ##' @param ... Additional arguments passed to \code{binregATE}, such as
 ##'   \code{time}, \code{treat.model}, \code{cens.model}, \code{typeATE}, and
-##'   \code{nfolds}, \code{rep}, \code{stratify}, \code{calibration.model} for
+##'   \code{nfolds}, \code{rep}, \code{stratify}, \code{calibration.model}, \code{cens.crossfit} for
 ##'   the cross-fitting when \code{formula} is a learner, see
 ##'   \code{\link{binregATE}}.
 ##' @return An object of class \code{"binregATE"} containing:

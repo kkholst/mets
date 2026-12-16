@@ -33,7 +33,8 @@ binregATE(
   nfolds = 5L,
   rep = 1L,
   stratify = FALSE,
-  calibration.model = NULL
+  calibration.model = NULL,
+  cens.crossfit = FALSE
 )
 }
 \arguments{
@@ -107,6 +108,10 @@ cross-fitting), or a list of indices (rows of \code{data}) defining the folds.}
 
 \item{calibration.model}{Optional formula (e.g., \code{~1}) for linear calibration of the 
 cross-fitted predictions within each treatment arm (as in \code{targeted::cate}).}
+
+\item{cens.crossfit}{Logical. If \code{TRUE}, the IPCW response used for training the learner 
+is computed with the censoring model (\code{cens.model}) fitted on the training folds only. 
+The estimator and its influence function use the censoring model fitted on all data.}
 }
 \value{
 An object of class \code{c("binreg", "ATE")} containing:
