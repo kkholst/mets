@@ -17,7 +17,9 @@ WA_recurrent(
   augmentC = NULL,
   type = NULL,
   marks = NULL,
-  ...
+  ...,
+  cvfold = NULL,
+  min.risk = getOption("min.risk", 10)
 )
 }
 \arguments{
@@ -51,6 +53,12 @@ if \code{augmentC} is given, otherwise "II".}
 event types in a composite endpoint).}
 
 \item{...}{Additional arguments passed to \code{binregATE}.}
+
+\item{cvfold}{Number of folds for cross-fitting the censoring augmentation
+(folds drawn within each treatment arm). Default NULL, no cross-fitting.}
+
+\item{min.risk}{No censoring augmentation when fewer than
+\code{min.risk} times the number of \code{augmentC} terms are at risk.}
 }
 \value{
 An object of class \code{"WA"} containing:

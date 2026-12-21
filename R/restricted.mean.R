@@ -214,7 +214,7 @@ return(list(Mc=Mc,Xaugment=Xaugment,Faugment=Faugment,hXaugment=augment,h=h,hh=h
 ##' summary(out1)
 ##' 
 ##' ## cross-fitted super learner for the outcome model (augmentation)
-##' if (requireNamespace("targeted",quietly=TRUE) & FALSE) {
+##' if (requireNamespace("targeted",quietly=TRUE)) {
 ##'   sl <- targeted::learner_sl(list(
 ##'           lm=targeted::learner_glm(Event(time,event)~tcell+platelet+age),
 ##'           gam=targeted::learner_gam(Event(time,event)~tcell+platelet+s(age))), nfolds=5)

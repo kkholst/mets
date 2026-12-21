@@ -35,6 +35,10 @@
 ##' @param marks Optional marks for composite outcome situations (e.g., distinguishing 
 ##'   event types in a composite endpoint).
 ##' @param ... Additional arguments passed to \code{binregATE}.
+##' @param cvfold Number of folds for cross-fitting the censoring augmentation
+##'   (folds drawn within each treatment arm). Default NULL, no cross-fitting.
+##' @param min.risk No censoring augmentation when fewer than
+##'   \code{min.risk} times the number of \code{augmentC} terms are at risk.
 ##' @return An object of class \code{"WA"} containing:
 ##'   \item{RAW}{List of raw estimates: RMST, mean number of events, ratio of means, 
 ##'     and their log-transformed versions with standard errors.}
@@ -61,7 +65,8 @@
 ##' summary(dd)
 ##' @export
 WA_recurrent <- function(formula,data,time=NULL,cens.code=0,cause=1,death.code=2,
-	 trans=NULL,cens.formula=NULL,augmentR=NULL,augmentC=NULL,type=NULL,marks=NULL,...)
+	 trans=NULL,cens.formula=NULL,augmentR=NULL,augmentC=NULL,type=NULL,marks=NULL,...,
+	 cvfold=NULL,min.risk=getOption("min.risk",10))
 { ## {{{
   cl <- match.call() ## {{{
     m <- match.call(expand.dots = TRUE)[1:3]
@@ -91,6 +96,14 @@ WA_recurrent <- function(formula,data,time=NULL,cens.code=0,cause=1,death.code=2
     id      <- des$cluster
     if (ncol(X)==0) X <- matrix(nrow=0,ncol=0)
 
+   ## sort by subject and time, so that rows of rrR, id__ and all iid's share one order
+   if (!is.null(id)) {
+      ord <- order(id,exit)
+      data <- data[ord,,drop=FALSE]; id <- id[ord]
+      if (!is.null(marks)) marks <- marks[ord]
+      if (!is.null(des.marks)) des.marks <- des.marks[ord]
+   }
+
    call.id <- id
    conid <- construct_id(id, nrow(X), namesX = rownames(X))
    name.id <- conid$name.id; id <- conid$id; nid <- conid$nid
@@ -119,6 +132,8 @@ if (!is.factor(treatvar)) stop(paste("treatment=",treat.name," must be coded as 
 nlev <- nlevels(treatvar)
 nlevs <- levels(treatvar)
 ntreatvar <- as.numeric(treatvar) - 1
+if (!is.null(augmentC) && nlev!=2) stop("augmentC requires exactly two treatment levels\n")
+if (!is.null(cvfold) && length(cvfold)!=1) stop("cvfold must be a number of folds\n")
 statusD <- rrR[, vars[3]] %in% death.code
 rrR[["statusD__"]] <- statusD
 treat.formula <- treat.model <- as.formula(paste(treat.name,"~+1",sep=""))
@@ -196,90 +211,46 @@ outae <- binregATE(form1X,rrR,cause=death.code,time=time,treat.model=treat.formu
 ET <- list(riskDR=outae)
 
 ##  Yipcw as it comes in data frame 
-data[,"ratio__"] <- outae$Yipcw[cid$indexid+1]
+data[,"ratio__"] <- outae$Yipcw[match(data$id__,rrR$id__)]
 
 if (!is.null(augmentC)) { ## {{{
-dc0 <- dynCensAug(formC,subset(data,ntreatvar==0),augmentC=augmentC,response="ratio__",time=time)
-dc1 <- dynCensAug(formC,subset(data,ntreatvar==1),augmentC=augmentC,response="ratio__",time=time)
-###nn <- table(rr$treat)
 nid <- nrow(rrR)
 
-treats <- function(treatvar) { treatvar <- droplevels(treatvar)# {{{
-        nlev <- nlevels(treatvar)
-        nlevs <- levels(treatvar)
-        ntreatvar <- as.numeric(treatvar)
-        return(list(nlev = nlev, nlevs = nlevs, ntreatvar = ntreatvar))
-}  
+## propensity of the observed treatment, rows of rrR (= order of id__)
+treat <- glm(treat.model, rrR, family="binomial")
+p1 <- treat$fitted.values
+wPA <- ifelse(as.numeric(rrR[,treat.name])==2, p1, 1-p1)
 
-fittreat <- function(treat.model, data, id, ntreatvar, nlev) {
-if (nlev == 2) {
-    treat.model <- drop.specials(treat.model, "cluster")
-    treat <- glm(treat.model, data, family = "binomial")
-    iidalpha <- lava::iid(treat, id =id)
-    lpa <- treat$linear.predictors
-    pal <- expit(lpa)
-    pal <- cbind(1 - pal, pal)
-    ppp <- (pal/pal[, 1])
-    spp <- 1/pal[, 1]
-} else {
-    treat.modelid <- update.formula(treat.model, . ~ . + cluster(id__))
-    treat <- mlogit(treat.modelid, data)
-    iidalpha <- lava::iid(treat)
-    pal <- predict(treat, data, se = 0, response = FALSE)
-    ppp <- (pal/pal[, 1])
-    spp <- 1/pal[, 1]
+augment <- numeric(2)
+MGC <- matrix(0,nid,2)
+for (a in 1:2) {
+   inarm <- as.numeric(rrR[,treat.name])==a
+   dc <- dynCensAug(formC,data[as.numeric(data[,treat.name])==a,],augmentC=augmentC,response="ratio__",
+		    time=time,W=1/wPA[inarm],cvfold=cvfold,min.risk=min.risk)
+   augment[a] <- dc$augmentW
+   ## includes the contribution from estimating the censoring baseline
+   MGC[inarm,a] <- dc$augmentW.iid
 }
-Xtreat <- model.matrix(treat.model, data)
-tvg2 <- 1 * (ntreatvar >= 2)
-pA <- c(mdi(pal, 1:length(ntreatvar), ntreatvar))
-pppy <- c(mdi(ppp, 1:length(ntreatvar), ntreatvar))
-Dppy <- (spp * tvg2 - pppy)
-Dp <- c()
-for (i in seq(nlev - 1)) Dp <- cbind(Dp, Xtreat * ppp[,
-    i + 1] * Dppy/spp^2)
-DPai <- -1 * Dp/pA^2
-out <- list(iidalpha = iidalpha, pA = pA, Dp = Dp, pal = pal,
-    ppp = ppp, spp = spp, id = id, DPai = DPai)
-return(out)
-} # }}}
 
-expit <- function(x) 1/(1 + exp(-x))
-idW <- rrR[,"id__"]
-treatsvar <- rrR[,treat.name]
-treats <- treats(treatsvar)
-
-fitt <- fittreat(treat.model, rrR, idW, treats$ntreatvar, treats$nlev)
-iidalpha0 <- fitt$iidalpha
-wPA <- c(fitt$pA)
-## ordered after idW
-wPA <- wPA[order(idW)]
-
-riskDRC <- outae$riskDR+c(dc0$augment,dc1$augment)/nid
-MGC0 <- sumstrata(dc0$MGCiid/c(wPA[dc0$id+1]),dc0$id,nid)*dc0$n
-MGC1 <- sumstrata(dc1$MGCiid/c(wPA[dc1$id+1]),dc1$id,nid)*dc1$n
-MGC <- cbind(MGC0,MGC1)
-ccaugment <- apply(MGC,2,sum)
-
-riskDRC <- outae$riskDR+ccaugment/nid
+riskDRC <- outae$riskDR+augment/nid
 iidDRC <- outae$riskDR.iid+MGC/nid
 varDRC <- crossprod(iidDRC)
 se.riskDRC <- diag(varDRC)^.5
 
 riskDRC <- list(riskDRC=riskDRC,iid=iidDRC,var=varDRC,coef=riskDRC,se=se.riskDRC)
 ET <- list(riskDRC=riskDRC,riskDR=outae)
-###	   MGC=MGC,Y=data[,"ratio__"],dc0=dc0,dc1=dc1,wPA=wPA)
 } ## }}}
 
 ###### sort iid after name.id and put as rownames
 if (!is.null(call.id)) {
-	ET$riskDRC$iid <- nameme(ET$riskDRC$iid,name.id)
+	if (!is.null(ET$riskDRC)) ET$riskDRC$iid <- nameme(ET$riskDRC$iid,name.id)
 	ET$riskDR$riskG.iid <- nameme(outae$riskG.iid,name.id)
-	ET$riskDR$riskDR.iid <- nameme(outae$riskG.iid,name.id)
+	ET$riskDR$riskDR.iid <- nameme(outae$riskDR.iid,name.id)
 	ET$riskDR$iid <- nameme(ET$riskDR$iid,name.id)
 }
 
 out <- list(time=time,id=id,call.id=call.id,name.id=name.id,nid=nid,
-	    trans=trans,cause=cause,cens.code=cens.code,death.code,
+	    trans=trans,cause=cause,cens.code=cens.code,death.code=death.code,
 	    RAW=RAW,ET=ET,augmentR=augmentR,augmentC=augmentC)
 class(out) <- "WA"
 return(out)
@@ -482,80 +453,6 @@ print(x$meanpt)
 cat(" \n")
 print(x$test.meanpt)
 } # }}}
-
-dynCensAug <- function(formC,data,augmentC=~+1,response="Yipcw",time=NULL,Z=NULL) { ## {{{
-
-if (is.null(time)) stop("must give time of response \n")
-   data$Y__ <- data[,response]
-   varsC <- c("Y__",attr(terms(augmentC), "term.labels"))
-   formCC <- update(formC, reformulate(c(".", varsC)))
-   cr2 <- phreg(formCC, data = data, no.opt = TRUE, no.var = 1,Z=Z)
-   xx <- cr2$cox.prep
-   icoxS0 <- rep(0,length(cr2$S0))
-   icoxS0[cr2$S0>0] <- 1/cr2$S0[cr2$S0>0]
-   S0i <- rep(0, length(xx$strata))
-   S0i[xx$jumps + 1] <- icoxS0
-   km <- TRUE
-   if (!km) {
-        cumhazD <- c(cumsumstratasum(S0i, xx$strata, xx$nstrata)$lagsum)
-        St <- exp(-cumhazD)
-   } else St <- c(exp(cumsumstratasum(log(1 - S0i), xx$strata, xx$nstrata)$lagsum))
-
-   nterms <- cr2$p-1
-   dhessian <- cr2$hessianttime
-   dhessian <-  .Call("XXMatFULL",dhessian,cr2$p,PACKAGE="mets")$XXf
-   ###  matrix(apply(dhessian,2,sum),3,3)
-   timeb <- which(cr2$cumhaz[,1]<time)
-   ### take relevant \sum H_i(s,t) (e_i - \bar e)
-   covts <- dhessian[timeb,1+1:nterms,drop=FALSE]
-   ### construct relevant \sum (e_i - \bar e)^2
-   Pt <- dhessian[timeb,-c((1:(nterms+1)),(1:(nterms))*(nterms+1)+1),drop=FALSE]
-   ###  matrix(apply(dhessian[,c(5,6,8,9)],2,sum),2,2)
-   gammatt <- .Call("CubeVec",Pt,covts,1,PACKAGE="mets")$XXbeta
-   S0 <- cr2$S0[timeb]
-   gammatt[is.na(gammatt)] <- 0
-   gammatt[gammatt==Inf] <- 0
-   Gctb <- St[cr2$cox.prep$jumps+1][timeb]
-   augmentt.times <- apply(gammatt*cr2$U[timeb,1+1:nterms,drop=FALSE],1,sum)
-   augment.times <- sum(augmentt.times)
-   if (!is.null(Z)) {
-             Zj <- cr2$cox.prep$Z[cr2$cox.prep$jumps+1,][timeb]
-             Xaugment.times <- apply( augmentt.times*Zj,2,sum)
-   }
-
-   p <- 1
-   #### iid magic  for censoring augmentation martingale #
-   ### int_0^infty gamma(t) (e_i - ebar(s)) 1/G_c(s) dM_i^c
-   xx <- cr2$cox.prep
-   nid <- max(xx$id)+1
-   jumpsC <- xx$jumps+1
-   rr0 <- xx$sign
-   S0i <- rep(0,length(xx$strata))
-   S0i[jumpsC] <- c(1/(icoxS0*St[jumpsC]))
-   S0i[jumpsC] <- icoxS0
-   xxtime <- 1*c(xx$time<time)
-
-   pXXA <- ncol(cr2$E)-1
-   EA <- cr2$E[timeb,-1,drop=FALSE]
-   gammasEs <- .Call("CubeMattime",gammatt,EA,pXXA,p,pXXA,1,0,1,0,PACKAGE="mets")$XXX
-   gammasE <- matrix(0,length(xx$strata),1)
-   gammattt  <-    matrix(0,length(xx$strata),pXXA*1)
-   jumpsCt <- jumpsC[timeb]
-   gammasE[jumpsCt,] <- gammasEs
-   gammattt[jumpsCt,] <- gammatt
-   gammaEsdLam0 <- apply(gammasE*S0i*xxtime,2,cumsumstrata,xx$strata,xx$nstrata)
-   gammadLam0 <-   apply(gammattt*S0i*xxtime,2,cumsumstrata,xx$strata,xx$nstrata)
-   XgammadLam0 <- .Call("CubeMattime",gammadLam0,xx$X[,-1,drop=FALSE],pXXA,p,pXXA,1,0,1,0,PACKAGE="mets")$XXX
-   Ut <- Et <- matrix(0,length(xx$strata),1)
-   Ut[jumpsCt,] <- augmentt.times
-   MGCt <- Ut[,drop=FALSE]-(XgammadLam0-gammaEsdLam0)*c(rr0)
-   MGCiid <- apply(MGCt,2,sumstrata,xx$id,nid)
-   MGCiid <- MGCiid/nid
-
-   nid <- max(cr2$id)+1
-   res <- list(MGCiid=MGCiid,gammat=gammatt,augment=augment.times,
-	       id=cr2$name.id,n=nid)
-} ## }}}
 
 evalTerminal <- function(formula,data=data,death.code=2,time=NULL,marks=NULL,mark.codes=NULL)
 {# {{{
