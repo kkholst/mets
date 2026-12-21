@@ -14,7 +14,9 @@ aj_fit(
   times = NULL,
   cov = c("grid", "all", "none"),
   influence = FALSE,
-  rmst = NULL
+  rmst = NULL,
+  method = c("linear", "forward", "both"),
+  max_inverse = 100
 )
 }
 \arguments{
@@ -36,18 +38,30 @@ reported with joint covariance. Default: round times from \code{pretty()} up to 
 largest transition time).}
 
 \item{cov}{\code{"grid"} (default): robust covariance at \code{times}; \code{"all"}: also
-the covariance of \eqn{P(0,t)} at every transition time (slow); \code{"none"}: estimates only.}
+the covariance of \eqn{P(0,t)} at every transition time; \code{"none"}: estimates only.}
 
 \item{influence}{keep the cluster influence matrix (clusters x quantities) in the fit?}
 
 \item{rmst}{deprecated: times added to \code{times} (the expected time in state is always
 computed at \code{times}).}
+
+\item{method}{used when \code{cov = "all"}: \code{"linear"} (default), \code{"forward"}, or
+\code{"both"}, which computes the two and compares them.}
+
+\item{max_inverse}{for the linear method: restart the product when an entry of the inverse
+exceeds this value in absolute value.}
 }
 \value{
 an object of class \code{aalen_johansen} with elements \code{time}, \code{pstate}
   (P(0,t) at the transition times), \code{nrisk}, \code{nevent}, \code{grid} (estimates,
   standard errors and the joint covariance at \code{times}), \code{transitions},
-  \code{counts}, and, with \code{cov="all"}, \code{se} and \code{cov}.
+  \code{counts}, and, with \code{cov="all"}, \code{se}, \code{cov}, \code{cov.method} and
+  \code{restarts} (linear method). With \code{method="both"}, \code{se} and \code{cov} are from the
+  linear method and the fit also has \code{se.forward}, \code{cov.forward} and
+  \code{cov.diff} (largest absolute difference relative to the largest absolute entry).
+  The linear method also gives, at every transition time, \code{rmst} (expected time in each
+  state), \code{se.rmst}, \code{cov.rmst} and \code{cov.pstate.rmst} (rows: probabilities,
+  columns: expected times). These are not computed by \code{method="forward"}.
 }
 \description{
 Estimates the state occupation probabilities \eqn{P(0,t)=Q(0)\prod(I+d\hat A)} and the
@@ -59,8 +73,13 @@ clusters. This does not use the Markov assumption in the variance.
 \details{
 The point estimate costs \eqn{O(n\log n)}. The covariance at the \code{times} grid costs
 \eqn{O(n S + m S^3)} per time point (linear in the number of rows \eqn{n}; \eqn{m} = number of
-transition times). \code{cov = "all"} propagates the cluster influences at every transition
-time, which costs \eqn{O(C m S^2)} (quadratic in \eqn{n}); it is only meant as a reference.
+transition times). With \code{cov = "all"} the covariance is also computed at every
+transition time, by the method chosen in \code{method}. \code{"linear"} factorises the
+influence functions through the inverse of the product integral and costs
+\eqn{O((n + m) S^3)}, plus \eqn{O(C S^2)} for every restart (made when a factor is singular
+or the inverse gets large; \eqn{C} = number of clusters). \code{"forward"} (forward recursion) propagates all
+cluster influences at every transition time, \eqn{O(C m S^2)}. The two are algebraically
+identical and differ only by rounding.
 }
 \examples{
 d <- simulate_illness_death(300, seed = 1)
@@ -70,6 +89,9 @@ fit
 fit$grid$P        # P(0,t) at the chosen times
 fit$grid$se_P     # robust standard errors
 fit$grid$rmst     # expected time in each state up to t
+fa <- aj_fit(y, cluster = d$cluster, cov = "all")                    # linear
+fb <- aj_fit(y, cluster = d$cluster, cov = "all", method = "both")
+fb$cov.diff       # rounding only
 }
 \seealso{
 \code{\link{aalen_johansen}}, \code{\link{summary.aalen_johansen}},

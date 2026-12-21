@@ -242,8 +242,13 @@ resolve_cluster <- function(id, cluster, data, n) {
 #'
 #' The point estimate costs \eqn{O(n\log n)}. The covariance at the \code{times} grid costs
 #' \eqn{O(n S + m S^3)} per time point (linear in the number of rows \eqn{n}; \eqn{m} = number of
-#' transition times). \code{cov = "all"} propagates the cluster influences at every transition
-#' time, which costs \eqn{O(C m S^2)} (quadratic in \eqn{n}); it is only meant as a reference.
+#' transition times). With \code{cov = "all"} the covariance is also computed at every
+#' transition time, by the method chosen in \code{method}. \code{"linear"} factorises the
+#' influence functions through the inverse of the product integral and costs
+#' \eqn{O((n + m) S^3)}, plus \eqn{O(C S^2)} for every restart (made when a factor is singular
+#' or the inverse gets large; \eqn{C} = number of clusters). \code{"forward"} (forward recursion) propagates all
+#' cluster influences at every transition time, \eqn{O(C m S^2)}. The two are algebraically
+#' identical and differ only by rounding.
 #'
 #' @param y an \code{\link{MSEvent}}.
 #' @param id,cluster vectors (or column names in \code{data}) identifying subjects and
@@ -257,14 +262,24 @@ resolve_cluster <- function(id, cluster, data, n) {
 #'   reported with joint covariance. Default: round times from \code{pretty()} up to \code{tau} (or the
 #'   largest transition time).
 #' @param cov \code{"grid"} (default): robust covariance at \code{times}; \code{"all"}: also
-#'   the covariance of \eqn{P(0,t)} at every transition time (slow); \code{"none"}: estimates only.
+#'   the covariance of \eqn{P(0,t)} at every transition time; \code{"none"}: estimates only.
+#' @param method used when \code{cov = "all"}: \code{"linear"} (default), \code{"forward"}, or
+#'   \code{"both"}, which computes the two and compares them.
+#' @param max_inverse for the linear method: restart the product when an entry of the inverse
+#'   exceeds this value in absolute value.
 #' @param influence keep the cluster influence matrix (clusters x quantities) in the fit?
 #' @param rmst deprecated: times added to \code{times} (the expected time in state is always
 #'   computed at \code{times}).
 #' @return an object of class \code{aalen_johansen} with elements \code{time}, \code{pstate}
 #'   (P(0,t) at the transition times), \code{nrisk}, \code{nevent}, \code{grid} (estimates,
 #'   standard errors and the joint covariance at \code{times}), \code{transitions},
-#'   \code{counts}, and, with \code{cov="all"}, \code{se} and \code{cov}.
+#'   \code{counts}, and, with \code{cov="all"}, \code{se}, \code{cov}, \code{cov.method} and
+#'   \code{restarts} (linear method). With \code{method="both"}, \code{se} and \code{cov} are from the
+#'   linear method and the fit also has \code{se.forward}, \code{cov.forward} and
+#'   \code{cov.diff} (largest absolute difference relative to the largest absolute entry).
+#'   The linear method also gives, at every transition time, \code{rmst} (expected time in each
+#'   state), \code{se.rmst}, \code{cov.rmst} and \code{cov.pstate.rmst} (rows: probabilities,
+#'   columns: expected times). These are not computed by \code{method="forward"}.
 #' @seealso \code{\link{aalen_johansen}}, \code{\link{summary.aalen_johansen}},
 #'   \code{\link{pstate_at}}, \code{\link{rmst_at}}, \code{\link{aj_lincomb}}
 #' @examples
@@ -275,11 +290,16 @@ resolve_cluster <- function(id, cluster, data, n) {
 #' fit$grid$P        # P(0,t) at the chosen times
 #' fit$grid$se_P     # robust standard errors
 #' fit$grid$rmst     # expected time in each state up to t
+#' fa <- aj_fit(y, cluster = d$cluster, cov = "all")                    # linear
+#' fb <- aj_fit(y, cluster = d$cluster, cov = "all", method = "both")
+#' fb$cov.diff       # rounding only
 #' @export
 aj_fit <- function(y, id = NULL, cluster = NULL, data = NULL, init = NULL, tau = Inf,
-                   times = NULL, cov = c("grid", "all", "none"), influence = FALSE, rmst = NULL) {
+                   times = NULL, cov = c("grid", "all", "none"), influence = FALSE, rmst = NULL,
+                   method = c("linear", "forward", "both"), max_inverse = 100) {
   stopifnot(inherits(y, "MSEvent"))
   cov <- match.arg(cov)
+  method <- match.arg(method)
   if (!is.null(rmst)) {                       # deprecated alias: both quantities live on the same grid
     message("'rmst' is deprecated: expected time in state is reported at 'times' (use rmst_at())")
     times <- sort(unique(c(if (is.null(times)) numeric(0) else times, rmst)))
@@ -311,11 +331,27 @@ aj_fit <- function(y, id = NULL, cluster = NULL, data = NULL, init = NULL, tau =
     out$grid <- .aj_grid(pp, q0, times, influence)
   }
   if (cov == "all") {
-    cv <- aj_cov_all_cpp(pp$cl, pp$from, pp$to, pp$tstart, pp$tstop, pp$status, S, pp$C, q0)[, , keep, drop = FALSE]
-    dimnames(cv) <- list(st, st, NULL)
-    out$cov <- cv
-    out$se <- matrix(t(vapply(seq_along(out$time), function(k) sqrt(pmax(diag(cv[, , k]), 0)), numeric(S))),
-                     ncol = S, dimnames = list(NULL, st))
+    args <- list(pp$cl, pp$from, pp$to, pp$tstart, pp$tstop, pp$status, S, pp$C, q0)
+    tidy <- function(cv) { cv <- cv[, , keep, drop = FALSE]; dimnames(cv) <- list(st, st, NULL); cv }
+    se_of <- function(cv) matrix(t(vapply(seq_along(out$time), function(k) sqrt(pmax(diag(cv[, , k]), 0)),
+                                          numeric(S))), ncol = S, dimnames = list(NULL, st))
+    if (method != "forward") {
+      lin <- do.call(aj_cov_lin_cpp, c(args, max_inverse))
+      out$restarts <- lin$restarts
+      out$cov <- tidy(lin$cov); out$se <- se_of(out$cov)
+      out$rmst <- lin$stay[keep, , drop = FALSE]; colnames(out$rmst) <- st
+      out$cov.rmst <- tidy(lin$cov_stay); out$se.rmst <- se_of(out$cov.rmst)
+      out$cov.pstate.rmst <- tidy(lin$cov_prob_stay)
+    }
+    if (method != "linear") {
+      cvq <- tidy(do.call(aj_cov_all_cpp, args))
+      if (method == "forward") { out$cov <- cvq; out$se <- se_of(cvq) }
+      else {
+        out$cov.forward <- cvq; out$se.forward <- se_of(cvq)
+        out$cov.diff <- max(abs(out$cov - cvq)) / max(abs(cvq), .Machine$double.xmin)
+      }
+    }
+    out$cov.method <- method
   }
   out$q0 <- setNames(q0, st); out$states <- st
   out$counts <- ms_events(y); out$transitions <- out$counts > 0
@@ -337,13 +373,10 @@ aj_fit <- function(y, id = NULL, cluster = NULL, data = NULL, init = NULL, tau =
 #' @return \code{aalen_johansen} object (or \code{aalen_johansen_strata} with \code{strata()}).
 #' @examples
 #' d <- simulate_illness_death(300, seed = 1)
-#' d$strata  <- d$cluster %% 2 
 #' fit <- aalen_johansen(Event(tstart, tstop, status) ~ trans(from, to) + cluster(cluster), data = d)
 #' summary(fit)
-#' plot(fit,type="pstate")
 #' fs <- aalen_johansen(Event(tstart, tstop, status) ~ trans(from, to) +
-#'                      strata(strata) + cluster(cluster), data = d)
-#' pstate_at(fs,time=c(5,10))
+#'                      strata(from) + cluster(cluster), data = d)
 #' @export
 aalen_johansen <- function(x, ...) UseMethod("aalen_johansen")
 #' @export
