@@ -1190,6 +1190,7 @@ if (length(dots)==0) {
   return(val)
 }# }}}
 
+
 ##' Augmented ATE estimation for right-censored outcomes with dynamic censoring augmentation
 ##'
 ##' Extension of \code{binregATE} (double-robust estimation of marginal risks and 
@@ -1230,7 +1231,8 @@ if (length(dots)==0) {
 ##' 
 ##' Requirements for \code{augmentC}: the censoring weights must be estimated (\code{cens.weights=NULL}), 
 ##' the censoring model can only contain strata (for instance \code{~strata(tcell.f)}), 
-##' the outcome must be an \code{Event} (or \code{Surv}) object, and \code{se=TRUE} when \code{typeATE="II"}. 
+##' the outcome must be an \code{Event} (or \code{Surv}) object, \code{se=TRUE} when \code{typeATE="II"}, 
+##' and all \code{weights} must be 1. 
 ##' The folds are random, so use \code{set.seed} for reproducible results. 
 ##' With \code{augmentC=NULL} the function is equivalent to \code{binregATE}. 
 ##'
@@ -1281,9 +1283,10 @@ if (length(dots)==0) {
 ##'   cross-fitted learner predictions within each treatment arm.
 ##' @param cvfold Cross-fitting of the dynamic censoring augmentation (\code{augmentC}). 
 ##'   \code{NULL} (default) estimates the coefficients on all subjects. 
-##'   A single number K (at least 2) gives K random folds over ids (clusters). 
-##'   A vector with one fold label for each row of \code{data} gives the folds directly 
-##'   (for instance stratified on treatment), all records of a cluster must be in the same fold.
+##'   A single number K (between 2 and the number of clusters) gives K random folds over ids (clusters). 
+##'   A vector with one fold label for each row of \code{data} gives the folds directly and they are 
+##'   not redrawn (for instance stratified on treatment). The labels can be anything, but there must be 
+##'   at least two different ones, no missing values, and all records of a cluster must be in the same fold.
 ##' @param min.risk The cross-fitted coefficient \eqn{\gamma_k(s)} is set to zero (no augmentation) at times 
 ##'   where fewer than \code{min.risk} times the number of augmentation terms training subjects 
 ##'   are at risk, since the regression is then unstable. Default 10. Also applies 
@@ -1619,14 +1622,25 @@ if (!is.null(augmentC)) {
    if (is.null(formC)) stop("augmentC requires a censoring model\n")
    if (typeATE=="II" && !se) stop("augmentC with typeATE='II' requires se=TRUE\n")
    if (resC$p>0) stop("with augmentC the cens.model can only contain strata \n")
+   if (any(weights!=1)) stop("augmentC is not implemented with weights\n")
    data$YYipcw__ <- c(Y)
-   ## K folds are drawn over clusters, so a cluster is never split
+   ## folds: NULL (no cross-fitting), a number K of random folds over clusters,
+   ## or the folds given with one label for each row of data (same within a cluster)
    cl__ <- as.integer(factor(idclust))
-   if (length(cvfold)==1) {
-      cvfold <- sample(rep_len(seq_len(cvfold),max(cl__)))[cl__]
-   } else if (!is.null(cvfold)) {
-      if (length(cvfold)!=length(cl__)) stop("cvfold must be a number of folds or give a fold for each row of data\n")
-      if (any(tapply(cvfold,cl__,function(x) length(unique(x)))>1)) stop("cvfold must be the same within a cluster\n")
+   if (!is.null(cvfold)) {
+      if (length(cvfold)==1) {
+         if (!is.numeric(cvfold) || is.na(cvfold) || cvfold<2 || cvfold>max(cl__))
+            stop("number of folds must be between 2 and the number of clusters\n")
+         ## K folds are drawn over clusters, so a cluster is never split
+         cvfold <- sample(rep_len(seq_len(cvfold),max(cl__)))[cl__]
+      } else {
+         if (length(cvfold)!=length(cl__) || anyNA(cvfold))
+            stop("cvfold must be a number of folds or give a fold for each row of data\n")
+         if (any(tapply(cvfold,cl__,function(x) length(unique(x)))>1))
+            stop("cvfold must be the same within a cluster\n")
+         cvfold <- as.integer(factor(cvfold))
+      }
+      if (length(unique(cvfold))<2) stop("need at least two folds\n")
    }
    dynCaug <- dynCensAug(formC,data,augmentC=augmentC,response="YYipcw__",
 			  time=time,W=pia,cvfold=cvfold,min.risk=min.risk)
@@ -1807,6 +1821,11 @@ dynCensAug <- function(formC,data,augmentC=~+1,response="Yipcw",time=NULL,
    miss <- setdiff(response,names(data))
    if (length(miss)>0) stop("response(s) not found in data: ",paste(miss,collapse=", "))
 
+   ## covariates in formC would come before the responses and shift the columns
+   labs <- attr(terms(formC),"term.labels")
+   if (any(!grepl("^(strata|cluster)\\(",labs)))
+      stop("formC can only contain strata() and cluster() terms \n")
+
    ## responses are placed first in the censoring model, augmentation terms after
    nresp <- length(response)
    Ynames <- paste0("Y__",seq_len(nresp))
@@ -1835,14 +1854,19 @@ dynCensAug <- function(formC,data,augmentC=~+1,response="Yipcw",time=NULL,
    S0i[jumpsC] <- icoxS0
    S0it <- S0i*c(xx$time<time)
 
-   ## folds: one label for each id
+   ## folds: given in cvfold with one label for each row of data (constant within id),
+   ## a single number K draws K random folds over the ids, NULL gives no cross-fitting
    if (is.null(cvfold)) fold <- rep(1L,nid) else {
       if (length(cvfold)==1) {
          if (cvfold<2 || cvfold>nid) stop("number of folds must be between 2 and n \n")
-         cvfold <- sample(rep_len(seq_len(cvfold),nid))
+         fold <- sample(rep_len(seq_len(cvfold),nid))
+      } else {
+         if (length(cvfold)!=nrow(data) || anyNA(cvfold))
+            stop("cvfold must be a number of folds, or give a fold for each row of data \n")
+         cvf <- as.integer(factor(cvfold))
+         fold <- integer(nid); fold[cr2$id+1] <- cvf
+         if (any(fold[cr2$id+1]!=cvf)) stop("cvfold must be the same for all rows of an id \n")
       }
-      if (length(cvfold)!=nid || anyNA(cvfold)) stop("cvfold must give a fold for each id \n")
-      fold <- as.integer(factor(cvfold))
    }
    nfold <- max(fold)
    if (!is.null(cvfold) && nfold<2) stop("need at least two folds \n")
@@ -1853,8 +1877,14 @@ dynCensAug <- function(formC,data,augmentC=~+1,response="Yipcw",time=NULL,
    YY <- xx$X[,seq_len(nresp),drop=FALSE]
    a1 <- rep(seq_len(nterms),nterms); a2 <- rep(seq_len(nterms),each=nterms)
    b1 <- rep(seq_len(nterms),nresp);  b2 <- rep(seq_len(nresp),each=nterms)
-   See <- XA[,a1,drop=FALSE]*XA[,a2,drop=FALSE]
-   Sey <- XA[,b1,drop=FALSE]*YY[,b2,drop=FALSE]
+
+   ## xx$XX holds the upper triangle of the cross-products of all p columns
+   ## col[j,k] = column of X_j*X_k in xx$XX
+   col <- matrix(0L,p,p)
+   col[lower.tri(col,diag=TRUE)] <- seq_len(p*(p+1)/2)
+   col <- pmax(col,t(col))
+   iee <- c(col[iaug,iaug])                 ## (e,e)
+   iey <- c(col[iaug,seq_len(nresp)])       ## (e,Y)
 
    ## sum over {j in set, Y_j(s)=1} of the columns of M, at the censoring jump times s
    risksum <- function(M,set)
@@ -1866,8 +1896,9 @@ dynCensAug <- function(formC,data,augmentC=~+1,response="Yipcw",time=NULL,
       S0 <- c(risksum(rep(1,nr),train))
       S1e <- risksum(XA,train)
       S1y <- risksum(YY,train)
-      Pt <- (risksum(See,train)-S1e[,a1,drop=FALSE]*S1e[,a2,drop=FALSE]/S0)/S0
-      covts <- (risksum(Sey,train)-S1e[,b1,drop=FALSE]*S1y[,b2,drop=FALSE]/S0)/S0
+      S2 <- risksum(xx$XX,train)
+      Pt <- (S2[,iee,drop=FALSE]-S1e[,a1,drop=FALSE]*S1e[,a2,drop=FALSE]/S0)/S0
+      covts <- (S2[,iey,drop=FALSE]-S1e[,b1,drop=FALSE]*S1y[,b2,drop=FALSE]/S0)/S0
       Pt[!is.finite(Pt)] <- 0
       covts[!is.finite(covts)] <- 0
       g <- .Call("CubeMattime",Pt,covts,nterms,nterms,nterms,nresp,1,0,0,PACKAGE="mets")$XXX
@@ -1947,7 +1978,7 @@ dynCensAug <- function(formC,data,augmentC=~+1,response="Yipcw",time=NULL,
 
    res <- list(MGCiid=MGCiid,Iaug=Iaug,gammat=gammat,augment=augment,
 	       times=cr2$cumhaz[timeb,1],
-	       cvfold=if (is.null(cvfold)) NULL else fold,
+	       cvfold=if (is.null(cvfold)) NULL else fold,   ## fold of each id
 	       id=cr2$name.id,n=max(cr2$id)+1)
    if (!is.null(W)) {
       res$augmentW <- augmentW

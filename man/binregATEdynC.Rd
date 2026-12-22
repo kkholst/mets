@@ -111,9 +111,10 @@ gives no dynamic augmentation.}
 
 \item{cvfold}{Cross-fitting of the dynamic censoring augmentation (\code{augmentC}). 
 \code{NULL} (default) estimates the coefficients on all subjects. 
-A single number K (at least 2) gives K random folds over ids (clusters). 
-A vector with one fold label for each row of \code{data} gives the folds directly 
-(for instance stratified on treatment), all records of a cluster must be in the same fold.}
+A single number K (between 2 and the number of clusters) gives K random folds over ids (clusters). 
+A vector with one fold label for each row of \code{data} gives the folds directly and they are 
+not redrawn (for instance stratified on treatment). The labels can be anything, but there must be 
+at least two different ones, no missing values, and all records of a cluster must be in the same fold.}
 
 \item{min.risk}{The cross-fitted coefficient \eqn{\gamma_k(s)} is set to zero (no augmentation) at times 
 where fewer than \code{min.risk} times the number of augmentation terms training subjects 
@@ -174,7 +175,8 @@ The variance is the squared influence function as for the in-sample version.
 
 Requirements for \code{augmentC}: the censoring weights must be estimated (\code{cens.weights=NULL}), 
 the censoring model can only contain strata (for instance \code{~strata(tcell.f)}), 
-the outcome must be an \code{Event} (or \code{Surv}) object, and \code{se=TRUE} when \code{typeATE="II"}. 
+the outcome must be an \code{Event} (or \code{Surv}) object, \code{se=TRUE} when \code{typeATE="II"}, 
+and all \code{weights} must be 1. 
 The folds are random, so use \code{set.seed} for reproducible results. 
 With \code{augmentC=NULL} the function is equivalent to \code{binregATE}.
 }

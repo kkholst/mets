@@ -35,8 +35,9 @@
 ##' @param marks Optional marks for composite outcome situations (e.g., distinguishing 
 ##'   event types in a composite endpoint).
 ##' @param ... Additional arguments passed to \code{binregATE}.
-##' @param cvfold Number of folds for cross-fitting the censoring augmentation
-##'   (folds drawn within each treatment arm). Default NULL, no cross-fitting.
+##' @param cvfold Cross-fitting of the censoring augmentation: a number of folds (drawn
+##'   over the subjects), or a vector with the fold of each row of \code{data}, constant
+##'   within id. Default NULL, no cross-fitting.
 ##' @param min.risk No censoring augmentation when fewer than
 ##'   \code{min.risk} times the number of \code{augmentC} terms are at risk.
 ##' @return An object of class \code{"WA"} containing:
@@ -97,6 +98,7 @@ WA_recurrent <- function(formula,data,time=NULL,cens.code=0,cause=1,death.code=2
     if (ncol(X)==0) X <- matrix(nrow=0,ncol=0)
 
    ## sort by subject and time, so that rows of rrR, id__ and all iid's share one order
+   ord <- seq_len(nrow(data))
    if (!is.null(id)) {
       ord <- order(id,exit)
       data <- data[ord,,drop=FALSE]; id <- id[ord]
@@ -133,7 +135,6 @@ nlev <- nlevels(treatvar)
 nlevs <- levels(treatvar)
 ntreatvar <- as.numeric(treatvar) - 1
 if (!is.null(augmentC) && nlev!=2) stop("augmentC requires exactly two treatment levels\n")
-if (!is.null(cvfold) && length(cvfold)!=1) stop("cvfold must be a number of folds\n")
 statusD <- rrR[, vars[3]] %in% death.code
 rrR[["statusD__"]] <- statusD
 treat.formula <- treat.model <- as.formula(paste(treat.name,"~+1",sep=""))
@@ -221,12 +222,26 @@ treat <- glm(treat.model, rrR, family="binomial")
 p1 <- treat$fitted.values
 wPA <- ifelse(as.numeric(rrR[,treat.name])==2, p1, 1-p1)
 
+## folds for each row of data: given in cvfold (one label per row of the data,
+## constant within id), or a number K gives K random folds over the subjects
+cvf <- NULL
+if (!is.null(cvfold)) {
+   if (length(cvfold)==1) {
+      fs <- sample(rep_len(seq_len(cvfold),nid))
+      cvf <- fs[match(data$id__,rrR$id__)]
+   } else {
+      if (length(cvfold)!=length(ord) || anyNA(cvfold)) stop("cvfold must be a number of folds or give a fold for each row of data\n")
+      cvf <- cvfold[ord]       ## same sorting as data
+   }
+}
+
 augment <- numeric(2)
 MGC <- matrix(0,nid,2)
 for (a in 1:2) {
    inarm <- as.numeric(rrR[,treat.name])==a
-   dc <- dynCensAug(formC,data[as.numeric(data[,treat.name])==a,],augmentC=augmentC,response="ratio__",
-		    time=time,W=1/wPA[inarm],cvfold=cvfold,min.risk=min.risk)
+   rows <- as.numeric(data[,treat.name])==a
+   dc <- dynCensAug(formC,data[rows,],augmentC=augmentC,response="ratio__",
+		    time=time,W=1/wPA[inarm],cvfold=cvf[rows],min.risk=min.risk)
    augment[a] <- dc$augmentW
    ## includes the contribution from estimating the censoring baseline
    MGC[inarm,a] <- dc$augmentW.iid

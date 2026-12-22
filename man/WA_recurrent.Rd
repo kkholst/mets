@@ -54,8 +54,9 @@ event types in a composite endpoint).}
 
 \item{...}{Additional arguments passed to \code{binregATE}.}
 
-\item{cvfold}{Number of folds for cross-fitting the censoring augmentation
-(folds drawn within each treatment arm). Default NULL, no cross-fitting.}
+\item{cvfold}{Cross-fitting of the censoring augmentation: a number of folds (drawn
+over the subjects), or a vector with the fold of each row of \code{data}, constant
+within id. Default NULL, no cross-fitting.}
 
 \item{min.risk}{No censoring augmentation when fewer than
 \code{min.risk} times the number of \code{augmentC} terms are at risk.}
