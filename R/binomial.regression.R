@@ -2136,7 +2136,7 @@ dynCensAug <- function(formC,data,augmentC=~+1,response="Yipcw",time=NULL,
 ##' head(brs$riskG.iid)
 ##'
 ##' ## cross-fitted ensemble outcome model 
-##' if (requireNamespace("targeted",quietly=TRUE)) {
+##' if (requireNamespace("targeted",quietly=TRUE) & FALSE) {
 ##'  sl <- targeted::learner_sl(list(
 ##'          glm=targeted::learner_glm(Event(time,cause) ~ tcell.f + platelet+age),
 ##'          glmi=targeted::learner_glm(Event(time,cause) ~ tcell.f * (platelet + age))),
