@@ -1,0 +1,227 @@
+---
+title: "Aalen-Johansen estimation with robust variance for multistate models"
+author: "mets"
+date: "`r Sys.Date()`"
+output:
+  rmarkdown::html_vignette:
+    toc: true
+vignette: >
+  %\VignetteIndexEntry{Aalen-Johansen estimation with robust variance for multistate models}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 6.5, fig.height = 4.5)
+library(mets)
+```
+
+## Overview
+
+For a multistate model with states $1,\dots,S$ and cumulative transition hazards $A_{jk}(t)$, the
+Aalen-Johansen estimator of the state occupation probabilities is the product integral
+
+$$
+\hat P(0,t) = Q(0)\prod_{(0,t]} \bigl(I + d\hat A(s)\bigr),
+$$
+
+where $Q(0)$ is the initial distribution of the process. From $\hat P(0,t)$ we also get the
+expected time spent in each state up to a horizon $t$,
+$\int_0^t \hat P(0,s)\,ds$ (restricted mean time in state); these add up to $t$ over the states.
+
+Standard errors are **robust**: the influence function of every cluster (subject, or a group of
+dependent subjects) is computed, and the covariance is $\sum_c \hat\xi_c \hat\xi_c^\top$. This does
+not rely on the Markov assumption in the variance, and it accounts for dependence within clusters.
+The covariance is available *jointly* for all estimates at a grid of times, so any smooth
+function of them can be handled with the delta method.
+
+The functions in this vignette:
+
+| function | purpose |
+|---|---|
+| `simulate_illness_death()` | simulate counting-process data from an illness-death model |
+| `aalen_johansen()`, `aj_fit()` | the estimator (formula / `MSEvent` interface) |
+| `MSEvent()` | multistate response object |
+| `pstate_at()`, `rmst_at()`, `summary()` | estimates with confidence intervals |
+| `coef()`, `vcov()`, `aj_lincomb()`, `aj_delta()` | linear combinations and delta method |
+| `aj_influence()` | cluster influence functions |
+| `aj_diff()` | difference between strata |
+| `plot()` | model diagram, state probabilities, stacked plot, time in state |
+
+## Data
+
+Data are in counting-process form: one row per interval $(\text{tstart},\text{tstop}]$ spent in
+state `from`, ending either in a transition to state `to` (`status = 1`) or in censoring
+(`status = 0`). Here we simulate an illness-death model with states H (healthy), I (ill) and D (dead).
+
+```{r data}
+d <- simulate_illness_death(300, csize = 2, seed = 1)
+head(d, 8)
+```
+
+Subjects `id` belong to `cluster`s of size two (e.g. twins or siblings).
+
+## Fitting the model
+
+The model is specified with a formula where the left-hand side is `Event(start, stop, status)` and
+the right-hand side contains `trans(from, to)` and optionally `cluster()` and `strata()`.
+Any status other than the censoring code is a transition `from -> to`.
+
+```{r fit}
+fit <- aalen_johansen(Event(tstart, tstop, status) ~ trans(from, to) + cluster(cluster),
+                      data = d, times = c(5, 10, 20))
+fit
+```
+
+The `times` argument sets the grid at which probabilities, expected times in state and their joint
+covariance are reported. If omitted, round times up to the largest transition time (or `tau`) are used.
+
+```{r summary}
+summary(fit)
+```
+
+### The `MSEvent` interface
+
+The same fit can be made from an `MSEvent` response object, which is useful when the data are not in a
+data frame, or to check which transitions the data contain.
+
+```{r msevent}
+y <- MSEvent(d$tstart, d$tstop, d$status, d$from, d$to)
+head(y, 4)
+ms_states(y)
+ms_events(y)          # observed transition counts, rows = from, columns = to
+fit2 <- aj_fit(y, cluster = d$cluster, times = c(5, 10, 20))
+all.equal(coef(fit), coef(fit2))
+```
+
+## State probabilities and time in state
+
+`pstate_at()` and `rmst_at()` give estimates with robust pointwise confidence intervals at any
+times. Times on the grid of the fit are free; other times are computed on the fly, at a cost that
+is linear in the number of rows.
+
+```{r pstate}
+pstate_at(fit)
+pstate_at(fit, c(2, 7), level = 0.90, conf.type = "plain")
+rmst_at(fit, c(5, 10))
+```
+
+The results can be turned into a long data frame, e.g. for plotting with other packages.
+
+```{r asdf}
+head(as.data.frame(pstate_at(fit, c(2, 7, 12))))
+```
+
+## Plots
+
+```{r plot-model}
+plot(fit)                      # multistate diagram with transition counts
+plot(fit, pstate.time = 10)    # with P(0, 10) in the boxes
+```
+
+```{r plot-pstate, fig.height = 5}
+plot(fit, type = "pstate")     # P(0,t) with robust pointwise intervals
+```
+
+```{r plot-stacked}
+plot(fit, type = "stacked")
+```
+
+```{r plot-rmst}
+plot(fit, type = "rmst")       # expected time in each state on the time grid
+```
+
+## Clustered data
+
+When subjects in a cluster share a frailty, their histories are dependent and the process is no longer
+Markov. The point estimate is still consistent for the population-averaged state probabilities,
+but the variance must account for the clustering. We simulate with a gamma frailty and compare the
+standard errors obtained by clustering on `cluster` (correct) and on `id` (ignoring the dependence).
+
+```{r cluster}
+dd <- simulate_illness_death(600, csize = 2, theta = 1, seed = 2)
+f_cl <- aalen_johansen(Event(tstart, tstop, status) ~ trans(from, to) + cluster(cluster),
+                       data = dd, times = c(5, 10, 20))
+f_id <- aalen_johansen(Event(tstart, tstop, status) ~ trans(from, to) + cluster(id),
+                       data = dd, times = c(5, 10, 20))
+round(f_cl$grid$P, 3)                                      # same estimates ...
+round(f_cl$grid$se_P / f_id$grid$se_P, 2)                  # ... ratio of robust standard errors
+```
+
+## Linear combinations and the delta method
+
+`coef()` returns all estimates on the grid, named `P[state]@time` for the state probabilities and
+`T[state]@time` for the expected time in state; `vcov()` gives their joint robust covariance
+(including covariances between states and between times).
+
+```{r coef}
+round(coef(fit), 3)
+dim(vcov(fit))
+```
+
+A linear combination, e.g. the difference between the probabilities of being dead and ill at time 10:
+
+```{r lincomb}
+aj_lincomb(fit, c("P[D]@10" = 1, "P[I]@10" = -1))
+```
+
+For non-linear functions use `aj_delta()`, which computes the Jacobian numerically. As an example,
+the fraction of the first 20 time units spent ill among the time spent alive:
+
+```{r delta}
+aj_delta(fit, function(b) b["T[I]@20"] / (b["T[I]@20"] + b["T[H]@20"]))
+```
+
+## Influence functions
+
+`aj_influence()` returns the per-cluster influence functions. They have mean zero, and their cross
+product is exactly the robust covariance. They can be used to, e.g., compare the estimator with
+others fitted on the same clusters.
+
+```{r ifl}
+Ip <- aj_influence(fit, "pstate")
+dim(Ip)
+max(abs(colSums(Ip)))
+all.equal(crossprod(Ip), vcov(fit)[colnames(Ip), colnames(Ip)])
+Ia <- aj_influence(fit, "hazard", times = 10)   # cumulative transition hazards
+colnames(Ia)
+```
+
+## Strata
+
+With `strata()` a separate fit is made in each stratum.
+
+```{r strata}
+d$g <- d$cluster %% 2                      # strata made of whole clusters
+fs <- aalen_johansen(Event(tstart, tstop, status) ~ trans(from, to) + strata(g) + cluster(cluster),
+                     data = d, times = c(5, 10, 20))
+fs
+as.data.frame(pstate_at(fs, 10))
+```
+
+Strata made of disjoint sets of clusters are independent, so the variances of differences add up.
+Use the same `times` in all strata.
+
+```{r diff}
+head(aj_diff(fs, "1", "0"))
+```
+
+```{r plot-strata}
+plot(fs, state = "D")                      # P(0,t) in state D, one curve per stratum
+```
+
+## Validation
+
+The estimator agrees with `survival::survfit()` for multistate data (point estimates and robust
+standard errors by `id`); this is checked in the package tests, which also check that the
+covariance at the time grid matches the every-time reference (`cov = "all"`) and that the influence
+functions sum to zero.
+
+```{r survival, eval = requireNamespace("survival", quietly = TRUE)}
+d$event <- factor(ifelse(d$status == 1, as.character(d$to), "cens"), levels = c("cens", "H", "I", "D"))
+sf <- survival::survfit(survival::Surv(tstart, tstop, event) ~ 1, id = id, istate = from, data = d)
+fi <- aalen_johansen(Event(tstart, tstop, status) ~ trans(from, to) + cluster(id),
+                     data = d, times = c(5, 10))
+ix <- findInterval(c(5, 10), sf$time)
+cbind(survfit = sf$pstate[ix, match(fi$states, sf$states)][, "D"], aj = fi$grid$P[, "D"])
+```
