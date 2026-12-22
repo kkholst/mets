@@ -21,6 +21,7 @@ recreg(
   wcomp = NULL,
   marks = NULL,
   augmentation.type = c("lindyn.augment", "lin.augment"),
+  augmentC = NULL,
   cvfold = NULL,
   min.risk = 10,
   ...
@@ -52,6 +53,10 @@ recreg(
 
 \item{augmentation.type}{Type of augmentation when an augmentation model is given (options: \code{"lindyn.augment"}, \code{"lin.augment"}).}
 
+\item{augmentC}{Formula with the terms for the dynamic censoring augmentation, for instance 
+\code{~Nt+X1+X2} where \code{Nt} is the number of previous events. 
+\code{augment.model} is the old name for this argument and still works.}
+
 \item{cvfold}{Cross-fitting of the dynamic censoring augmentation (\code{lindyn.augment}), used when 
 \code{augmentC} is given. 
 \code{NULL} (default) estimates the coefficients on all subjects. 
@@ -66,10 +71,6 @@ times where fewer than \code{min.risk} times the number of augmentation terms tr
 Default 10.}
 
 \item{...}{Additional arguments passed to lower-level functions.}
-
-\item{augmentC}{Formula with the terms for the dynamic censoring augmentation, for instance 
-\code{~Nt+X1+X2} where \code{Nt} is the number of previous events. Passed on in \code{...}. 
-\code{augment.model} is the old name for this argument and still works.}
 }
 \value{
 An object of class \code{"recreg"} (extending \code{"phreg"}) containing:

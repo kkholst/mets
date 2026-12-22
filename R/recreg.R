@@ -34,7 +34,7 @@
 ##' @param augmentation.type Type of augmentation when an augmentation model is given (options: \code{"lindyn.augment"}, \code{"lin.augment"}).
 ##' @param marks A mark value vector from the data frame, specifying the mark value at all events.
 ##' @param augmentC Formula with the terms for the dynamic censoring augmentation, for instance 
-##'   \code{~Nt+X1+X2} where \code{Nt} is the number of previous events. Passed on in \code{...}. 
+##'   \code{~Nt+X1+X2} where \code{Nt} is the number of previous events. 
 ##'   \code{augment.model} is the old name for this argument and still works. 
 ##' @param cvfold Cross-fitting of the dynamic censoring augmentation (\code{lindyn.augment}), used when 
 ##'   \code{augmentC} is given. 
@@ -92,7 +92,7 @@
 ##' @aliases marks scalecumhaz GLprediid IIDrecreg 
 ##' @export
 recreg <- function(formula,data,cause=1,death.code=2,cens.code=0,cens.model=~1,weights=NULL,offset=NULL,Gc=NULL,wcomp=NULL,marks=NULL,
-		   augmentation.type=c("lindyn.augment","lin.augment"),cvfold=NULL,min.risk=10,...)
+		   augmentation.type=c("lindyn.augment","lin.augment"),augmentC=NULL,cvfold=NULL,min.risk=10,...)
 { ## {{{
 	cl <- match.call() 
 	## a number of folds is drawn once over the ids, so that both fits below use the same folds
@@ -106,11 +106,11 @@ recreg <- function(formula,data,cause=1,death.code=2,cens.code=0,cens.model=~1,w
 		cvfold <- sample(rep_len(seq_len(cvfold),max(cl__)))[cl__]
 	}
 	outi <- recregBN(formula,data,cause=cause,death.code=death.code,cens.code=cens.code,cens.model=cens.model,weights=weights,
-					    offset=offset,Gc=Gc,wcomp=wcomp,marks=marks,cvfold=cvfold,min.risk=min.risk,...)
+					    offset=offset,Gc=Gc,wcomp=wcomp,marks=marks,augmentC=augmentC,cvfold=cvfold,min.risk=min.risk,...)
 	aug <- outi[[augmentation.type[1]]]
 	if (!is.null(aug)) {
 		outi <- recregBN(formula,data,cause=cause,death.code=death.code,cens.code=cens.code,cens.model=cens.model,weights=weights,
-				 offset=offset,Gc=Gc,wcomp=wcomp,marks=marks,augmentation=aug,cvfold=cvfold,min.risk=min.risk,...)
+				 offset=offset,Gc=Gc,wcomp=wcomp,marks=marks,augmentation=aug,augmentC=augmentC,cvfold=cvfold,min.risk=min.risk,...)
 	}
 	outi$call <- cl
 	return(outi)
