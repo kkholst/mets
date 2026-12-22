@@ -3052,7 +3052,7 @@ build_strata_formula <- function(f) {
       e  <- lava::estimate(NULL,
                            coef = coef(fit),
                            IC   = iid_corrected * nn,
-                           f    = log)
+                           f    = function(p) structure(log(p), grad=diag(1/p, nrow=length(p))))
     } else {
       e <- lava::estimate(fit, f = function(p) structure(log(p), grad=diag(1/p)))   ## uncorrected IC straight from lm
     }
