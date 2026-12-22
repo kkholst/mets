@@ -33,6 +33,20 @@
 ##' @param wcomp Weights for composite outcomes (e.g., when \code{cause=c(1,3)}, \code{wcomp} might be \code{c(1,2)}).
 ##' @param augmentation.type Type of augmentation when an augmentation model is given (options: \code{"lindyn.augment"}, \code{"lin.augment"}).
 ##' @param marks A mark value vector from the data frame, specifying the mark value at all events.
+##' @param augmentC Formula with the terms for the dynamic censoring augmentation, for instance 
+##'   \code{~Nt+X1+X2} where \code{Nt} is the number of previous events. Passed on in \code{...}. 
+##'   \code{augment.model} is the old name for this argument and still works. 
+##' @param cvfold Cross-fitting of the dynamic censoring augmentation (\code{lindyn.augment}), used when 
+##'   \code{augmentC} is given. 
+##'   \code{NULL} (default) estimates the coefficients on all subjects. 
+##'   A single number K (between 2 and the number of ids) gives K random folds over the ids (clusters), 
+##'   drawn once so that the same folds are used in both fits. 
+##'   A vector with one fold label for each row of \code{data} gives the folds directly, and they are 
+##'   not redrawn. The labels can be anything, but there must be at least two different ones, no missing values, 
+##'   and all records of an id must be in the same fold.
+##' @param min.risk Used with \code{cvfold}. The cross-fitted coefficient is set to zero (no augmentation) at 
+##'   times where fewer than \code{min.risk} times the number of augmentation terms training subjects are at risk. 
+##'   Default 10.
 ##' @param ... Additional arguments passed to lower-level functions.
 ##'
 ##' @return An object of class \code{"recreg"} (extending \code{"phreg"}) containing:
@@ -78,15 +92,25 @@
 ##' @aliases marks scalecumhaz GLprediid IIDrecreg 
 ##' @export
 recreg <- function(formula,data,cause=1,death.code=2,cens.code=0,cens.model=~1,weights=NULL,offset=NULL,Gc=NULL,wcomp=NULL,marks=NULL,
-		   augmentation.type=c("lindyn.augment","lin.augment"),...)
+		   augmentation.type=c("lindyn.augment","lin.augment"),cvfold=NULL,min.risk=10,...)
 { ## {{{
 	cl <- match.call() 
+	## a number of folds is drawn once over the ids, so that both fits below use the same folds
+	if (!is.null(cvfold) && length(cvfold)==1) {
+		des <- proc_design(formula,data=data,specials=c("offset","weights","cluster","strata","marks"),intercept=FALSE)
+		cl__ <- des$cluster
+		if (is.null(cl__)) cl__ <- seq_len(nrow(des$y))
+		cl__ <- as.integer(factor(cl__))
+		if (!is.numeric(cvfold) || is.na(cvfold) || cvfold<2 || cvfold>max(cl__))
+			stop("number of folds must be between 2 and the number of ids\n")
+		cvfold <- sample(rep_len(seq_len(cvfold),max(cl__)))[cl__]
+	}
 	outi <- recregBN(formula,data,cause=cause,death.code=death.code,cens.code=cens.code,cens.model=cens.model,weights=weights,
-					    offset=offset,Gc=Gc,wcomp=wcomp,marks=marks,...)
+					    offset=offset,Gc=Gc,wcomp=wcomp,marks=marks,cvfold=cvfold,min.risk=min.risk,...)
 	aug <- outi[[augmentation.type[1]]]
 	if (!is.null(aug)) {
 		outi <- recregBN(formula,data,cause=cause,death.code=death.code,cens.code=cens.code,cens.model=cens.model,weights=weights,
-				 offset=offset,Gc=Gc,wcomp=wcomp,marks=marks,augmentation=aug,...)
+				 offset=offset,Gc=Gc,wcomp=wcomp,marks=marks,augmentation=aug,cvfold=cvfold,min.risk=min.risk,...)
 	}
 	outi$call <- cl
 	return(outi)
@@ -156,9 +180,11 @@ cl <- match.call()
 recregN01 <- function(data,X,entry,exit,status,id=NULL,strata=NULL,offset=NULL,weights=NULL,
 		      strata.name=NULL,beta,stderr=1,method="NR",no.opt=FALSE,propodds=NULL,zero.remove=1,
 		      case.weights=NULL,cause=1,death.code=2,cens.code=0,Gc=NULL,cens.model=~+1,augmentation=NULL,augment.cond=FALSE,
-		      cox.prep=TRUE,wcomp=NULL,augment.model=NULL,adm.cens.time=NULL,ftime.augment=NULL,twostage=FALSE,
-		      timedir.score=FALSE,
+		      cox.prep=TRUE,wcomp=NULL,augmentC=NULL,augment.model=NULL,adm.cens.time=NULL,ftime.augment=NULL,twostage=FALSE,
+		      timedir.score=FALSE,cvfold=NULL,min.risk=10,
 		      ...) { ## {{{
+	## augment.model is the old name of augmentC
+	if (is.null(augmentC)) augmentC <- augment.model
 	p <- ncol(X)  # setting up weights, strata, beta and so forth before the action starts
 	if (missing(beta)) beta <- rep(0,p)
 	if (p==0) X <- cbind(rep(0,length(exit)))
@@ -212,6 +238,24 @@ recregN01 <- function(data,X,entry,exit,status,id=NULL,strata=NULL,offset=NULL,w
 	orig.id <- id
 	exit.call <- exit
 
+	## folds for the cross-fitted dynamic augmentation: one label for each id
+	foldC <- NULL
+	if (!is.null(cvfold) && !is.null(augmentC)) {
+		if (length(cvfold)==1) {
+			if (!is.numeric(cvfold) || is.na(cvfold) || cvfold<2 || cvfold>nid)
+				stop("number of folds must be between 2 and the number of ids\n")
+			foldC <- sample(rep_len(seq_len(cvfold),nid))
+		} else {
+			if (length(cvfold)!=n || anyNA(cvfold))
+				stop("cvfold must be a number of folds or give a fold for each row of data\n")
+			cvf <- as.integer(factor(cvfold))
+			foldC <- integer(nid); foldC[id+1] <- cvf
+			if (any(foldC[id+1]!=cvf)) stop("cvfold must be the same for all records of an id\n")
+		}
+		foldC <- as.integer(factor(foldC))
+		if (max(foldC)<2) stop("need at least two folds\n")
+	}
+
 	### censoring weights constructed
 	whereC <- which(status %in% cens.code)
 	time <- exit
@@ -222,12 +266,12 @@ recregN01 <- function(data,X,entry,exit,status,id=NULL,strata=NULL,offset=NULL,w
 	data$statusC <- statusC
 	data$status__ <- (status %in% cause)*1
 	cens.strata <- cens.nstrata <- NULL
-	## lag-count to use for augment.model=~Nt+X1+X2
+	## lag-count to use for augmentC=~Nt+X1+X2
 	data <- count_history(data,status="status__",id="id__",types=cause,multitype=TRUE)
 	data$Nt <- data[,paste("Count",cause[1],sep="")]
 
 	## augmentation model and remove intercept
-	if (!is.null(augment.model)) { XXA <- model.matrix(augment.model,data)[,-1,drop=FALSE]; namesXXA <- colnames(XXA); } else XXA <- NULL
+	if (!is.null(augmentC)) { XXA <- model.matrix(augmentC,data)[,-1,drop=FALSE]; namesXXA <- colnames(XXA); } else XXA <- NULL
 
 	if ((length(whereC)>0) ) { ## {{{
 		if (is.null(Gc)) {
@@ -472,7 +516,7 @@ recregN01 <- function(data,X,entry,exit,status,id=NULL,strata=NULL,offset=NULL,w
 		varmc <-  crossprod(Uiid)
 
 		## compute regression augmentation for censoring martingale 
-		if ((!is.null(augment.model)) & (length(whereC)>0) ) {# ## {{{ 
+		if ((!is.null(augmentC)) & (length(whereC)>0) ) {# ## {{{ 
 
 			CovZXstrata <- function(X,Ej,Z,Sign,strata,nstrata,jumps) 
 			{
@@ -509,12 +553,14 @@ recregN01 <- function(data,X,entry,exit,status,id=NULL,strata=NULL,offset=NULL,w
 			UA <- (XXA[jumpsC,,drop=FALSE]-EA)
 
 			###
-			E2A <- .Call("vecMatMat",EA,EA)$vXZ;  
-			XX2A <- .Call("vecMatMat",XXA,XXA)$vXZ;  
+			## only the upper triangle of the cross-products is cumulated, and expanded to the full matrix afterwards
+			pXXA <- ncol(XXA)
+			E2A <- .Call("vecCPMat",EA,PACKAGE="mets")$XX
+			XX2A <- .Call("vecCPMat",XXA,PACKAGE="mets")$XX
 			S2A <- apply(XX2A*c(rr0),2,revcumsumstrata,strataCxx2,nCstrata)
 			###
 			hessiant <- -(S2A[jumpsC,,drop=FALSE]/S0c-E2A)
-			hesst <- hessiant
+			hesst <- .Call("XXMatFULL",hessiant,pXXA,PACKAGE="mets")$XXf
 
 			### X fra GL + tail-death 
 			rr <- c(exp(xx2$X %*% beta.s+ xx2$offset)*xx2$weights)*(typexx2==1)
@@ -545,6 +591,68 @@ recregN01 <- function(data,X,entry,exit,status,id=NULL,strata=NULL,offset=NULL,w
 			gain.times <- .Call("CubeMattime",covXsYs,gammat,pXXA,p,pXXA,p,0,1,0,PACKAGE="mets")$XXX
 			gain.times <- matrix(apply(gain.times,2,sum),p,p)
 			var.augment.times <-  gain.times 
+
+			## cross-fitted gamma_k(s): regression of the score on the augmentation terms among training 
+			## subjects (id not in fold k) at risk at s, evaluated at all censoring jump times 
+			gammaK <- MGCttiid.cf <- NULL
+			if (!is.null(foldC)) {# {{{
+				foldr <- foldC[xx2$id+1]
+				nfold <- max(foldC)
+				nrx <- nrow(XXA)
+				## column of X_j*X_k in the packed cross-products XX2A
+				colP <- matrix(0L,pXXA,pXXA)
+				colP[lower.tri(colP,diag=TRUE)] <- seq_len(pXXA*(pXXA+1)/2)
+				colP <- pmax(colP,t(colP))
+				iP <- c(colP)
+				a1P <- rep(seq_len(pXXA),pXXA); a2P <- rep(seq_len(pXXA),each=pXXA)
+				rrm <- matrix(rr,ncol=1)
+				tg <- function(g,v) .Call("CubeMattime",g,v,pXXA,p,pXXA,1,0,1,0,PACKAGE="mets")$XXX
+				S0iF <- rep(0,nrx); S0iF[jumpsC] <- 1/S0c
+				foldj <- foldr[jumpsC]
+				gammaK <- vector("list",nfold)
+				augmentt <- matrix(0,length(jumpsC),p)
+				comp <- hw <- matrix(0,nrx,p)
+				for (k in seq_len(nfold)) {
+					ink <- foldr==k
+					sgk <- rr0*(!ink)
+					S0k <- c(revcumsumstrata(sgk,strataCxx2,nCstrata))[jumpsC]
+					S1k <- apply(XXA*sgk,2,revcumsumstrata,strataCxx2,nCstrata)[jumpsC,,drop=FALSE]
+					Ek <- S1k/S0k; Ek[!is.finite(Ek)] <- 0
+					S2k <- apply(XX2A*sgk,2,revcumsumstrata,strataCxx2,nCstrata)[jumpsC,iP,drop=FALSE]
+					Pk <- S2k-S1k[,a1P,drop=FALSE]*S1k[,a2P,drop=FALSE]/S0k
+					c1 <- CovZXstrata(XXA,Ek,Us1,sgk,strataCxx2,nCstrata,jumpsC)
+					cZ <- CovZXstrata(XXA,Ek,Zrr,sgk,strataCxx2,nCstrata,jumpsC)
+					cr <- CovZXstrata(XXA,Ek,rrm,sgk,strataCxx2,nCstrata,jumpsC)
+					ck <- c1+cZ*dd$cumhaz[jumpsC]-.Call("vecMatMat",cr,dd$EdLam0[jumpsC,,drop=FALSE])$vXZ
+					Pk[!is.finite(Pk)] <- 0; ck[!is.finite(ck)] <- 0
+					## same sign as in-sample gamma, that is solve with minus the covariance 
+					g <- .Call("CubeMattime",-Pk,ck,pXXA,pXXA,pXXA,p,1,0,0,PACKAGE="mets")$XXX
+					## no augmentation when the training risk set is too small to regress on
+					g[!is.finite(g) | S0k<max(pXXA+2,min.risk*pXXA)] <- 0
+					gammaK[[k]] <- g
+					## augmentation at censoring jumps of subjects in fold k
+					augmentt[foldj==k,] <- tg(g,UA)[foldj==k,,drop=FALSE]
+					## compensator for subjects in fold k
+					gE <- matrix(0,nrx,p); gt <- matrix(0,nrx,pXXA*p)
+					gE[jumpsC,] <- tg(g,EA); gt[jumpsC,] <- g
+					gEdL <- apply(gE*S0iF,2,cumsumstrata,strataCxx2,nCstrata)
+					gdL  <- apply(gt*S0iF,2,cumsumstrata,strataCxx2,nCstrata)
+					Xg <- .Call("CubeMattime",gdL,XXA,pXXA,p,pXXA,1,0,1,0,PACKAGE="mets")$XXX
+					comp[ink,] <- (Xg-gEdL)[ink,,drop=FALSE]
+					## h(s)=sum_k gamma_k(s)^T sum_{j in k} Y_j(s) (e_j-ebar(s)), for estimation of Lambda_c
+					sk <- rr0*ink
+					S0w <- c(revcumsumstrata(sk,strataCxx2,nCstrata))[jumpsC]
+					S1w <- apply(XXA*sk,2,revcumsumstrata,strataCxx2,nCstrata)[jumpsC,,drop=FALSE]
+					hw[jumpsC,] <- hw[jumpsC,,drop=FALSE]+tg(g,S1w-EA*S0w)
+				}
+				Utk <- matrix(0,nrx,p); Utk[jumpsC,] <- augmentt
+				MGCk <- Utk-comp*c(rr0)
+				hwdLam0 <- apply(hw*S0iF*S0iF,2,cumsumstrata,strataCxx2,nCstrata)
+				MGw <- (hw*S0iF-hwdLam0)*c(rr0)
+				## full martingale sum, the compensators do not sum to zero when gamma differs between folds
+				augment.times <- -apply(MGCk,2,sum)
+				MGCttiid.cf <- apply(MGCk-MGw,2,sumstrata,xx2$id,nid)
+			}# }}}
 
 			###
 			time.gammat <- timeC <- xx2$time[jumpsC]
@@ -585,31 +693,35 @@ recregN01 <- function(data,X,entry,exit,status,id=NULL,strata=NULL,offset=NULL,w
 				MGCtiid <- apply(MGCt,2,sumstrata,xx2$id,nid)
 				iid.augment <-  (MGCtiid %*% t(gamma)) %*% iH
 
-				gammasEs <- .Call("CubeMattime",gammat,EA,pXXA,p,pXXA,1,0,1,0,PACKAGE="mets")$XXX
-				gammasE <- matrix(0,nrow(XXA),p)
-				gammatt  <-    matrix(0,nrow(XXA),pXXA*p)
-				gammasE[jumpsC,] <- gammasEs
-				gammatt[jumpsC,] <- gammat
-				gammaEsdLam0 <- apply(gammasE*S0i,2,cumsumstrata,strataCxx2,nCstrata)
-				gammadLam0 <-   apply(gammatt*S0i,2,cumsumstrata,strataCxx2,nCstrata)
-				XgammadLam0 <- .Call("CubeMattime",gammadLam0,XXA,pXXA,p,pXXA,1,0,1,0,PACKAGE="mets")$XXX
-				Ut <- Et <- matrix(0,nrow(XXA),p)
-				Ut[jumpsC,] <- augmentt
-				MGCtt <- Ut[,drop=FALSE]-(XgammadLam0-gammaEsdLam0)*c(rr0)
-				MGCttiid <- apply(MGCtt,2,sumstrata,xx2$id,nid)
+				if (is.null(foldC)) {
+					gammasEs <- .Call("CubeMattime",gammat,EA,pXXA,p,pXXA,1,0,1,0,PACKAGE="mets")$XXX
+					gammasE <- matrix(0,nrow(XXA),p)
+					gammatt  <-    matrix(0,nrow(XXA),pXXA*p)
+					gammasE[jumpsC,] <- gammasEs
+					gammatt[jumpsC,] <- gammat
+					gammaEsdLam0 <- apply(gammasE*S0i,2,cumsumstrata,strataCxx2,nCstrata)
+					gammadLam0 <-   apply(gammatt*S0i,2,cumsumstrata,strataCxx2,nCstrata)
+					XgammadLam0 <- .Call("CubeMattime",gammadLam0,XXA,pXXA,p,pXXA,1,0,1,0,PACKAGE="mets")$XXX
+					Ut <- Et <- matrix(0,nrow(XXA),p)
+					Ut[jumpsC,] <- augmentt
+					MGCtt <- Ut[,drop=FALSE]-(XgammadLam0-gammaEsdLam0)*c(rr0)
+					MGCttiid <- apply(MGCtt,2,sumstrata,xx2$id,nid)
+				} else MGCttiid <- MGCttiid.cf
 				iid.augment.times <-  MGCttiid %*% iH
 				Uiid.augment <- Uiid-iid.augment
 				Uiid.augment.times <- Uiid-iid.augment.times
 				## so that iid corresponds to dynamic censorig augmentation 
 				Uiid <- Uiid.augment.times
 				## scale with G_c(t) to compare with gamma
-				gammat <- gammat * c(Gcj)
+				if (is.null(foldC)) gammat <- gammat * c(Gcj) else gammat <- lapply(gammaK,function(g) g * c(Gcj))
 
 				var.augment <-  varmc  -  iH %*% var.augment %*% iH
 				var.augment.times <-  varmc  +  iH %*% var.augment.times %*% iH
 				varmc <- var.augment.times
 				var.augment.iid <-  crossprod(Uiid.augment) 
 				var.augment.times.iid <- crossprod(Uiid.augment.times) 
+				## cross-fitted gamma: variance from the influence function, the analytic gain assumes in-sample gamma
+				if (!is.null(foldC)) varmc <- var.augment.times <- var.augment.times.iid
 			} else {
 				var.augment <-  var.augment.times <-  var.augment.iid <-  var.augment.times.iid <- NULL
 				Uiid.augment.times <- Uiid.augment <- NULL
@@ -683,7 +795,7 @@ recregN01 <- function(data,X,entry,exit,status,id=NULL,strata=NULL,offset=NULL,w
 		    iid.augment=Uiid.augment,iid.augment.times=Uiid.augment.times,
 		    condX.augment=condX.augment,iid.augX=iid.augX,var.augX=var.augX,var.noaugX=var.noaugX,
 		    gamma=gamma, gamma.times=gammat, time.gammat=time.gammat,ftime.gamma=ftime.gamma,Gcj=Gcj,
-		    adm.cens.time=adm.cens.time,cens.weights=Stime
+		    adm.cens.time=adm.cens.time,cens.weights=Stime,cvfold=foldC
 		    )
 
 	if (cox.prep) out <- c(out,list(cox.prep=xx2))

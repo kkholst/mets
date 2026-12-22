@@ -85,9 +85,11 @@ Can only contain strata when \code{dynC} is used.}
 
 \item{cvfold}{Cross-fitting of the dynamic censoring augmentation (\code{dynC}). 
 \code{NULL} (default) estimates the coefficients on all subjects. 
-A single number K (at least 2) gives K random folds over the ids (clusters). 
+A single number K (between 2 and the number of ids) gives K random folds over the ids (clusters). 
 A vector with one fold label for each row of \code{data} gives the 
-folds directly (for instance stratified on treatment); all records of an id must be in the same fold.
+folds directly and they are not redrawn (for instance stratified on treatment). The labels can be 
+anything, but there must be at least two different ones, no missing values, and all records 
+of an id must be in the same fold.
 Ignored without \code{augmentC}.}
 
 \item{min.risk}{Used with \code{cvfold}. The cross-fitted coefficient \eqn{\gamma_k(s)} is set to 
