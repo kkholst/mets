@@ -2045,20 +2045,23 @@ brier_binreg <- function(formula, data, time=NULL,
     dat$brier__ <- brier_vec
     do.call(lm, c(list(brier__ ~ 1, data = dat)))
   }
-  log_est <- function(fit, iid_corrected = NULL) {
+
+    log_est <- function(fit, iid_corrected = NULL) {
+    flog <- function(p) structure(log(p), grad = diag(1/p, nrow = length(p)))
     if (!is.null(iid_corrected)) {
       nn <- nrow(iid_corrected)
       e <- lava::estimate(NULL,
                           coef = fit$coef,
                           IC   = iid_corrected * nn,
-                          f    = function(p) structure(log(p), grad=diag(1/p)))
+                          f    = flog)
     } else {
-      e <- estimate(fit, f = function(p) structure(log(p), grad=diag(1/p)))
+      e <- lava::estimate(fit, f = flog)
     }
     list(coef = as.numeric(e$coef),
          se   = as.numeric(diag(vcov(e))^.5),
          iid  = iid(e))
   }
+
   ## ------------------------------------------------------------------
   ## Explicit nested for-loops: outer over time, inner over rhs models
   ## ------------------------------------------------------------------
