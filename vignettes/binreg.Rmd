@@ -1,7 +1,7 @@
 ---
 title: "Binomial Regression for Survival and Competing Risks Data"
 author: Klaus Holst & Thomas Scheike
-date: "2026-09-24"
+date: "2026-12-22"
 output:
   rmarkdown::html_vignette:
     fig_caption: yes
@@ -103,7 +103,8 @@ Examples
  # logistic regression with IPCW binomial regression 
  out <- binreg(Event(time,cause)~tcell+platelet,bmt,time=50)
  summary(out)
-#> Regression: outcome= cif link-model= logit 
+#> Regression: outcome = cif, link = logit
+#> 
 #>    n events
 #>  408    160
 #> 
@@ -136,7 +137,8 @@ Further the censoring model can depend on strata
 ``` r
  outs <- binreg(Event(time,cause)~tcell+platelet,bmt,time=50,cens.model=~strata(tcell,platelet))
  summary(outs)
-#> Regression: outcome= cif link-model= logit 
+#> Regression: outcome = cif, link = logit
+#> 
 #>    n events
 #>  408    160
 #> 
@@ -163,7 +165,8 @@ Now for illustrations we consider the absolute risk difference depending on tcel
 ``` r
  outs <- binreg(Event(time,cause)~tcell,bmt,time=50,cens.model=~strata(tcell))
  summary(outs)
-#> Regression: outcome= cif link-model= logit 
+#> Regression: outcome = cif, link = logit
+#> 
 #>    n events
 #>  408    160
 #> 
@@ -210,9 +213,13 @@ riskdifratio <- function(p,contrast=c(1,-1)) {
    return(c(pd,r1,r2))
 }
      
-estimate(outs,f=riskdifratio,dd,null=c(0,1,1))
-#> Call: estimate.default(x = outs, f = riskdifratio, dd, null = c(0, 
-#>     1, 1))
+estimate(outs,f=riskdifratio)
+#>    Estimate Std.Err     2.5%  97.5%   P-value
+#> p1   0.1192 0.07344 -0.02471 0.2632 1.045e-01
+#> p2   1.3894 0.32197  0.75833 2.0204 1.594e-05
+#> p3   0.7197 0.16679  0.39284 1.0467 1.594e-05
+summary(estimate(outs,f=riskdifratio),null=c(0,1,1))
+#> Call: estimate.default(x = x, id = value)
 #> ────────────────────────────────────────────────────────────
 #>    Estimate Std.Err     2.5%  97.5% P-value
 #> p1   0.1192 0.07344 -0.02471 0.2632 0.10448
@@ -250,7 +257,7 @@ SessionInfo
 sessionInfo()
 #> R version 4.5.2 (2025-10-31)
 #> Platform: x86_64-pc-linux-gnu
-#> Running under: Ubuntu 26.04 LTS
+#> Running under: Ubuntu 26.04.1 LTS
 #> 
 #> Matrix products: default
 #> BLAS:   /usr/lib/x86_64-linux-gnu/blas/libblas.so.3.12.1 
@@ -271,17 +278,17 @@ sessionInfo()
 #> [1] stats     graphics  grDevices utils     datasets  methods   base     
 #> 
 #> other attached packages:
-#> [1] timereg_2.0.7   survival_3.8-11 mets_1.3.13     colorout_1.3-3 
+#> [1] mets_1.3.13    colorout_1.3-3
 #> 
 #> loaded via a namespace (and not attached):
-#>  [1] cli_3.6.6              knitr_1.51             rlang_1.3.0           
-#>  [4] xfun_0.60              otel_0.2.0             future.apply_1.20.2   
-#>  [7] listenv_1.0.0          lava_1.9.3             grid_4.5.2            
-#> [10] evaluate_1.0.5         yaml_2.3.12            mvtnorm_1.4-2         
-#> [13] numDeriv_2016.8-1.1    compiler_4.5.2         codetools_0.2-20      
-#> [16] ucminf_1.2.3           Rcpp_1.1.2             future_1.75.0         
-#> [19] lattice_0.23-1         digest_0.6.39          parallelly_1.48.0     
-#> [22] parallel_4.5.2         splines_4.5.2          Matrix_1.7-6          
-#> [25] tools_4.5.2            RcppArmadillo_15.4.2-1 globals_0.19.1
+#>  [1] numDeriv_2016.8-1.1    codetools_0.2-20       RcppArmadillo_15.8.0-1
+#>  [4] Matrix_1.7-6           xfun_0.60              lattice_0.23-1        
+#>  [7] timereg_2.0.7          splines_4.5.2          lava_1.11.9000        
+#> [10] knitr_1.51             parallel_4.5.2         mvtnorm_1.4-2         
+#> [13] cli_3.6.6              parallelly_1.50.0      grid_4.5.2            
+#> [16] future_1.83.0          compiler_4.5.2         globals_0.20.0        
+#> [19] tools_4.5.2            listenv_1.1.0          future.apply_1.21.0   
+#> [22] evaluate_1.0.5         survival_3.8-9         Rcpp_1.1.2            
+#> [25] otel_0.2.0             rlang_1.3.0
 ```
 

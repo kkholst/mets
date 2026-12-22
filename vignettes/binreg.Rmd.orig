@@ -156,7 +156,8 @@ riskdifratio <- function(p,contrast=c(1,-1)) {
    return(c(pd,r1,r2))
 }
      
-estimate(outs,f=riskdifratio,dd,null=c(0,1,1))
+estimate(outs,f=riskdifratio)
+summary(estimate(outs,f=riskdifratio),null=c(0,1,1))
 ```
 
 same as 
