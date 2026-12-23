@@ -1,7 +1,7 @@
 ---
 title: "Cooking Survival Data: 5-Minute Recipes"
 author: Klaus Holst & Thomas Scheike
-date: "2026-09-24"
+date: "2026-12-23"
 output:
   rmarkdown::html_vignette:
     fig_caption: no
@@ -589,7 +589,7 @@ as well as an exponential censoring model. Dependence between transitions can be
 
 \end{tikzpicture}
 
-We pass the cumulative hazards for each transition to `simMultistate`
+We pass the cumulative hazards for each transition to `sim_illnessdeath`
 to simulate data from the model, then re-estimate the parameters on the simulated
 data to validate the procedure.
 
@@ -603,7 +603,7 @@ data to validate the procedure.
  dr2 <- scalecumhaz(dr,1.5)
  cens <- rbind(c(0,0),c(2000,0.5),c(5110,3))
 
- iddata <- sim_multistate(nsim,base1,base1,dr,dr2,cens=cens)
+ iddata <- sim_illnessdeath(nsim,base1,base1,dr,dr2,cens=cens)
  dlist(iddata,.~id|id<3,n=0)
 #> id: 1
 #>   entry     time status rr death from to start     stop
@@ -635,6 +635,65 @@ data to validate the procedure.
 ```
 
 <img src="figure/cooking-survival-data-unnamed-chunk-9-1.png" alt="Multistate model: estimated vs true transition rates."  />
+
+A more general example with a general multistate model based on cumulative hazards
+
+
+``` r
+data(CPH_HPN_CRBSI)
+dr    <- CPH_HPN_CRBSI$terminal
+base1 <- CPH_HPN_CRBSI$crbsi
+
+tmat1 <- rbind(c(0,1,1,1),
+               c(1,0,1,1),
+               c(0,0,0,0),
+               c(0,0,0,0))
+## recovery hazard and split of death into two causes are made up
+haz1 <- list("1->2"=base1,
+             "1->3"=scalecumhaz(dr,0.7), "1->4"=scalecumhaz(dr,0.3),
+             "2->1"=rbind(c(0,0),c(5110,0.02*5110)),
+             "2->3"=scalecumhaz(dr,0.6), "2->4"=scalecumhaz(dr,0.9))
+
+## a data set of realistic size with censoring, and its estimate
+cens <- rbind(c(0,0),c(2000,0.5),c(5110,3))
+d1 <- sim_msm(1000,haz1,tmat1,cens=cens)
+dtable(d1,~from+to)
+#> 
+#>      to    1    2    3    4
+#> from                       
+#> 1        304 1704  419  175
+#> 2       1602   32   22   48
+fit1 <- aalen_johansen(Event(start,stop,status)~trans(from,to)+cluster(id),
+        data=d1, times=c(1000,4000))
+summary(fit1)
+#> Aalen-Johansen estimate with robust standard errors
+#> 4306 rows, 1000 clusters (variance by cluster )
+#> Start distribution: 1=1, 2=0, 3=0, 4=0 
+#> 
+#> Observed transitions (from rows, to columns):
+#>     to
+#> from    1    2   3   4
+#>    1    0 1704 419 175
+#>    2 1602    0  22  48
+#>    3    0    0   0   0
+#>    4    0    0   0   0
+#> 
+#> State occupation probabilities P(0,t), 95% pointwise intervals (cloglog)
+#>      1                    2                    3                   
+#> 1000 0.398 (0.366, 0.430) 0.038 (0.026, 0.053) 0.384 (0.352, 0.415)
+#> 4000 0.145 (0.102, 0.195) 0.031 (0.009, 0.077) 0.550 (0.503, 0.594)
+#>      4                   
+#> 1000 0.180 (0.156, 0.205)
+#> 4000 0.274 (0.241, 0.308)
+#> 
+#> Expected time in state up to t, 95% pointwise intervals
+#>      1                          2                      
+#> 1000 565.20 (542.16, 588.24)    48.24 (43.94, 52.53)   
+#> 4000 1337.74 (1242.86, 1432.63) 117.18 (105.76, 128.59)
+#>      3                          4                      
+#> 1000 264.22 (240.86, 287.58)    122.34 (104.48, 140.20)
+#> 4000 1692.58 (1577.46, 1807.70) 852.50 (754.90, 950.09)
+```
 
 
 # Cumulative incidence 
@@ -720,18 +779,18 @@ cif1 <- cifreg(Event(time,status)~Z1+Z2,dats)
 summary(cif1)
 #> 
 #>    n events
-#>  400     74
+#>  400     79
 #> 
 #>  400 clusters
 #> coefficients:
 #>    Estimate     S.E.  dU^-1/2 P-value
-#> Z1  0.45731  0.13528  0.12180  0.0007
-#> Z2 -0.21636  0.26451  0.23259  0.4134
+#> Z1  0.42303  0.13701  0.11777   2e-03
+#> Z2 -0.93331  0.28126  0.23835   9e-04
 #> 
 #> exp(coefficients):
 #>    Estimate    2.5%  97.5%
-#> Z1  1.57982 1.21187 2.0595
-#> Z2  0.80545 0.47961 1.3527
+#> Z1  1.52658 1.16707 1.9968
+#> Z2  0.39325 0.22660 0.6825
 plot(cif1)
 lines(attr(dats,"Lam1"))
 
@@ -740,23 +799,23 @@ ciff <- cifregFG(Event(time,status)~Z1+Z2,dats)
 summary(ciff)
 #> 
 #>    n events
-#>  400     83
+#>  400     85
 #> 
 #>  400 clusters
 #> coefficients:
 #>    Estimate     S.E.  dU^-1/2 P-value
-#> Z1  0.27811  0.11066  0.11175  0.0120
-#> Z2 -0.57140  0.22567  0.22874  0.0113
+#> Z1  0.29548  0.10875  0.11075  0.0066
+#> Z2 -0.59046  0.21975  0.22271  0.0072
 #> 
 #> exp(coefficients):
 #>    Estimate    2.5%  97.5%
-#> Z1  1.32063 1.06314 1.6405
-#> Z2  0.56474 0.36288 0.8789
+#> Z1  1.34377 1.08582 1.6630
+#> Z2  0.55407 0.36018 0.8523
 plot(ciff)
 lines(attr(dats,"Lam1"))
 ```
 
-<img src="figure/cooking-survival-data-unnamed-chunk-10-1.png" alt="Cumulative incidence: logistic and cloglog link models."  />
+<img src="figure/cooking-survival-data-unnamed-chunk-11-1.png" alt="Cumulative incidence: logistic and cloglog link models."  />
 
 We can also use the parameters based on fitted models 
 
@@ -779,18 +838,18 @@ We can also use the parameters based on fitted models
     
  cbind(cif1$coef,scif1$coef)
 #>             [,1]       [,2]
-#> tcell -0.7966259 -0.9373498
-#> age    0.4164286  0.4779627
+#> tcell -0.7966259 -1.7718598
+#> age    0.4164286  0.4264343
  cbind(cif2$coef,scif2$coef)
-#>              [,1]       [,2]
-#> tcell  0.66687029  0.7791722
-#> age   -0.03248846 -0.3603559
+#>              [,1]        [,2]
+#> tcell  0.66687029  1.43095719
+#> age   -0.03248846 -0.09855255
  par(mfrow=c(1,2))   
  plot(cif1); plot(scif1,add=TRUE,col=2)
  plot(cif2); plot(scif2,add=TRUE,col=2)
 ```
 
-<img src="figure/cooking-survival-data-unnamed-chunk-11-1.png" alt="Cumulative incidence: fitted model vs simulated data."  />
+<img src="figure/cooking-survival-data-unnamed-chunk-12-1.png" alt="Cumulative incidence: fitted model vs simulated data."  />
 
 
 ## CIF Delayed entry
@@ -845,7 +904,7 @@ and for the logit-link as
  plot(pcif1,add=TRUE)
 ```
 
-<img src="figure/cooking-survival-data-unnamed-chunk-12-1.png" alt="Cumulative incidence: single cause with delayed entry."  />
+<img src="figure/cooking-survival-data-unnamed-chunk-13-1.png" alt="Cumulative incidence: single cause with delayed entry."  />
 
 Combining two causes drawn with restriction $F_1+\tilde F_2 \leq 1$, thus modifying $\tilde F_2= F_2 (1-F_1(\tau))$ where 
 $F_1$ and $F_2$ are the two input cumulative incidence models 
@@ -862,7 +921,7 @@ $F_1$ and $F_2$ are the two input cumulative incidence models
  plot(pcif1,add=TRUE)
 ```
 
-<img src="figure/cooking-survival-data-unnamed-chunk-13-1.png" alt="Cumulative incidence: two causes with delayed entry."  />
+<img src="figure/cooking-survival-data-unnamed-chunk-14-1.png" alt="Cumulative incidence: two causes with delayed entry."  />
 
 Here we again combine two causes, now using parametric baselines via `simul_cifs`.
 The baselines for $F_1$ and $F_2$ are returned as attributes; note that $F_2$ is modified
@@ -897,7 +956,7 @@ F1base <- 1-exp(-baset)
 lines(timet,F1base,lwd=3)
 ```
 
-<img src="figure/cooking-survival-data-unnamed-chunk-14-1.png" alt="Cumulative incidence: parametric baselines with delayed entry."  />
+<img src="figure/cooking-survival-data-unnamed-chunk-15-1.png" alt="Cumulative incidence: parametric baselines with delayed entry."  />
 
 
 # Recurrent events
@@ -958,7 +1017,7 @@ library(mets)
  plot(dr,add=TRUE)
 ```
 
-<img src="figure/cooking-survival-data-unnamed-chunk-15-1.png" alt="Recurrent events: two-stage Cox model."  />
+<img src="figure/cooking-survival-data-unnamed-chunk-16-1.png" alt="Recurrent events: two-stage Cox model."  />
 
 With our own covariates 
 
@@ -992,7 +1051,7 @@ With our own covariates
  plot(dr,add=TRUE,col=3,lwd=3)
 ```
 
-<img src="figure/cooking-survival-data-unnamed-chunk-16-1.png" alt="Recurrent events: two-stage-II Cox model."  />
+<img src="figure/cooking-survival-data-unnamed-chunk-17-1.png" alt="Recurrent events: two-stage-II Cox model."  />
 
 
 
@@ -1026,7 +1085,7 @@ Now with Ghosh-Lin and Cox marginals:
  plot(dr,add=TRUE)
 ```
 
-<img src="figure/cooking-survival-data-unnamed-chunk-17-1.png" alt="Recurrent events: Ghosh-Lin and Cox model."  />
+<img src="figure/cooking-survival-data-unnamed-chunk-18-1.png" alt="Recurrent events: Ghosh-Lin and Cox model."  />
 
 
 
@@ -1065,7 +1124,7 @@ plot(xr); plot(rxr,add=TRUE)
 plot(dr,add=TRUE,col=2); plot(rdr,add=TRUE,col=2)
 ```
 
-<img src="figure/cooking-survival-data-unnamed-chunk-18-1.png" alt="Recurrent events: stratified two-stage model."  />
+<img src="figure/cooking-survival-data-unnamed-chunk-19-1.png" alt="Recurrent events: stratified two-stage model."  />
 
 ``` r
 ###
@@ -1094,7 +1153,7 @@ plot(glr); plot(rxr,add=TRUE)
 plot(dr,add=TRUE,col=2); plot(rdr,add=TRUE,col=2)
 ```
 
-<img src="figure/cooking-survival-data-unnamed-chunk-18-2.png" alt="Recurrent events: stratified two-stage model."  />
+<img src="figure/cooking-survival-data-unnamed-chunk-19-2.png" alt="Recurrent events: stratified two-stage model."  />
 
 
 Frailty models (simulations based on the rates/intensities) 
@@ -1112,7 +1171,7 @@ Frailty models (simulations based on the rates/intensities)
  mets:::showfitsim(causes=1,rr,dr,base1,base1,which=1:2)
 ```
 
-<img src="figure/cooking-survival-data-unnamed-chunk-19-1.png" alt="Recurrent events: frailty model simulations."  />
+<img src="figure/cooking-survival-data-unnamed-chunk-20-1.png" alt="Recurrent events: frailty model simulations."  />
 
 ``` r
 
@@ -1126,7 +1185,7 @@ Frailty models (simulations based on the rates/intensities)
  mets:::showfitsim(causes=2,rr,dr,base1,base4,which=1:2)
 ```
 
-<img src="figure/cooking-survival-data-unnamed-chunk-19-2.png" alt="Recurrent events: frailty model simulations."  />
+<img src="figure/cooking-survival-data-unnamed-chunk-20-2.png" alt="Recurrent events: frailty model simulations."  />
 
 ``` r
 
@@ -1143,7 +1202,7 @@ Frailty models (simulations based on the rates/intensities)
  mets:::showfitsimList(rr,cumhaz,drl) 
 ```
 
-<img src="figure/cooking-survival-data-unnamed-chunk-19-3.png" alt="Recurrent events: frailty model simulations."  />
+<img src="figure/cooking-survival-data-unnamed-chunk-20-3.png" alt="Recurrent events: frailty model simulations."  />
 
 
 # SessionInfo
@@ -1154,7 +1213,7 @@ Frailty models (simulations based on the rates/intensities)
 sessionInfo()
 #> R version 4.5.2 (2025-10-31)
 #> Platform: x86_64-pc-linux-gnu
-#> Running under: Ubuntu 26.04 LTS
+#> Running under: Ubuntu 26.04.1 LTS
 #> 
 #> Matrix products: default
 #> BLAS:   /usr/lib/x86_64-linux-gnu/blas/libblas.so.3.12.1 
@@ -1175,16 +1234,16 @@ sessionInfo()
 #> [1] stats     graphics  grDevices utils     datasets  methods   base     
 #> 
 #> other attached packages:
-#> [1] timereg_2.0.7   survival_3.8-11 mets_1.3.13     colorout_1.3-3 
+#> [1] mets_1.3.13    colorout_1.3-3
 #> 
 #> loaded via a namespace (and not attached):
 #>  [1] cli_3.6.6              knitr_1.51             rlang_1.3.0           
-#>  [4] xfun_0.60              otel_0.2.0             future.apply_1.20.2   
-#>  [7] listenv_1.0.0          lava_1.9.3             grid_4.5.2            
+#>  [4] xfun_0.60              otel_0.2.0             future.apply_1.21.0   
+#>  [7] listenv_1.1.0          lava_1.11.9000         grid_4.5.2            
 #> [10] evaluate_1.0.5         yaml_2.3.12            mvtnorm_1.4-2         
-#> [13] numDeriv_2016.8-1.1    compiler_4.5.2         codetools_0.2-20      
-#> [16] ucminf_1.2.3           Rcpp_1.1.2             future_1.75.0         
-#> [19] lattice_0.23-1         digest_0.6.39          parallelly_1.48.0     
-#> [22] parallel_4.5.2         splines_4.5.2          Matrix_1.7-6          
-#> [25] tools_4.5.2            RcppArmadillo_15.4.2-1 globals_0.19.1
+#> [13] numDeriv_2016.8-1.1    timereg_2.0.7          compiler_4.5.2        
+#> [16] codetools_0.2-20       Rcpp_1.1.2             future_1.83.0         
+#> [19] lattice_0.23-1         parallelly_1.50.0      parallel_4.5.2        
+#> [22] splines_4.5.2          Matrix_1.7-6           tools_4.5.2           
+#> [25] RcppArmadillo_15.8.0-1 globals_0.20.0         survival_3.8-9
 ```

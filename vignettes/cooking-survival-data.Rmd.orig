@@ -495,6 +495,32 @@ data to validate the procedure.
 
 ```
 
+A more general example with a general multistate model based on cumulative hazards
+
+```{r}
+data(CPH_HPN_CRBSI)
+dr    <- CPH_HPN_CRBSI$terminal
+base1 <- CPH_HPN_CRBSI$crbsi
+
+tmat1 <- rbind(c(0,1,1,1),
+               c(1,0,1,1),
+               c(0,0,0,0),
+               c(0,0,0,0))
+## recovery hazard and split of death into two causes are made up
+haz1 <- list("1->2"=base1,
+             "1->3"=scalecumhaz(dr,0.7), "1->4"=scalecumhaz(dr,0.3),
+             "2->1"=rbind(c(0,0),c(5110,0.02*5110)),
+             "2->3"=scalecumhaz(dr,0.6), "2->4"=scalecumhaz(dr,0.9))
+
+## a data set of realistic size with censoring, and its estimate
+cens <- rbind(c(0,0),c(2000,0.5),c(5110,3))
+d1 <- sim_msm(1000,haz1,tmat1,cens=cens)
+dtable(d1,~from+to)
+fit1 <- aalen_johansen(Event(start,stop,status)~trans(from,to)+cluster(id),
+        data=d1, times=c(1000,4000))
+summary(fit1)
+```
+
 
 # Cumulative incidence 
 
