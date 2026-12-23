@@ -25,15 +25,45 @@ $$
 \hat P(0,t) = Q(0)\prod_{(0,t]} \bigl(I + d\hat A(s)\bigr),
 $$
 
-where $Q(0)$ is the initial distribution of the process. From $\hat P(0,t)$ we also get the
-expected time spent in each state up to a horizon $t$,
-$\int_0^t \hat P(0,s)\,ds$ (restricted mean time in state); these add up to $t$ over the states.
+where $Q(0)$ is the initial distribution of the process.
+
+### Expected time in state
+
+From $\hat P(0,t)$ we also get the **expected time spent in each state** up to a horizon $t$
+(restricted mean time in state),
+
+$$
+\hat\theta_\ell(t) = \int_0^t \hat P_\ell(0,s)\,ds ,
+$$
+
+the area under the estimated probability curve of state $\ell$. It is the expected amount of time a
+subject spends in state $\ell$ during $(0,t]$, and over the states these add up to $t$. In an illness-death
+model with states H, I and D, the three values are the expected time healthy, ill and dead in the first $t$
+time units; the sum of the first two is the restricted mean survival time (expected time alive).
+In contrast to $\hat P_\ell(0,t)$, which describes a single time point, $\hat\theta_\ell(t)$ summarises the
+whole history up to $t$ in one number per state, which makes it convenient for comparing groups and
+for functions of the time spent in the states (see the delta method below).
+
+Its variance is robust in the same way as for the probabilities. If $\hat\eta_c(s)$ is the influence
+function of cluster $c$ on $\hat P(0,s)$, then $\hat\xi_c(t)=\int_0^t\hat\eta_c(s)\,ds$ is the influence function
+of $\hat\theta(t)$, and the covariance is $\sum_c\hat\xi_c\hat\xi_c^\top$. The expected times are
+therefore estimated *jointly* with the probabilities: `coef()` and `vcov()` contain both, named
+`P[state]@time` and `T[state]@time`, with covariances between states, between probabilities and expected
+times, and between times.
+
+By default the estimates and their covariance are computed on the grid `times`. With `cov = "all"` the
+probabilities **and** the expected times in state are also computed, with their covariances, at every
+transition time, in time that is linear in the number of rows (`method = "linear"`, the default; see
+`?aj_fit`). The results are in `fit$rmst`, `fit$se.rmst`, `fit$cov.rmst` and `fit$cov.pstate.rmst`.
+
+### Robust standard errors
 
 Standard errors are **robust**: the influence function of every cluster (subject, or a group of
-dependent subjects) is computed, and the covariance is $\sum_c \hat\xi_c \hat\xi_c^\top$. This does
-not rely on the Markov assumption in the variance, and it accounts for dependence within clusters.
-The covariance is available *jointly* for all estimates at a grid of times, so any smooth
-function of them can be handled with the delta method.
+dependent subjects) is computed, and the covariance is the sum over clusters of the outer products of
+these influence functions. This does not rely on the Markov assumption in the variance, and it accounts
+for dependence within clusters. The covariance is available *jointly* for all estimates (probabilities
+and expected times in state) at a grid of times, so any smooth function of them can be handled with the
+delta method.
 
 The functions in this vignette:
 
