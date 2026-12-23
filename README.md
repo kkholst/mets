@@ -33,8 +33,11 @@ with clusters and will work for large data.
   Data](#examples-twins-polygenic-modelling-time-to-events-data)
 - [Examples: Twins Concordance for time-to-events
   Data](#examples-twins-concordance-for-time-to-events-data)
-- [Examples: Cox model, RMST](#examples-cox-model-rmst)
+- [Examples: Cox model, Standardization
+  G-computation](#examples-cox-model-standardization-g-computation)
 - [Examples: Cox model IPTW](#examples-cox-model-iptw)
+- [Examples: RMST and RMTL for survival and competing
+  risks](#examples-rmst-and-rmtl-for-survival-and-competing-risks)
 - [Examples: Competing risks regression, Binomial
   Regression](#examples-competing-risks-regression-binomial-regression)
 - [Examples: Brier-score for Binomial
@@ -54,6 +57,9 @@ with clusters and will work for large data.
   risks](#examples-average-treatment-effects-ate-for-survival-or-competing-risks)
 - [Examples: While Alive estimands for recurrent
   events](#examples-while-alive-estimands-for-recurrent-events)
+- [Examples: Aalen-Johansen for non-markov situation: State-occupation
+  and
+  expected-stay](#examples-aalen-johansen-for-non-markov-situation-state-occupation-and-expected-stay)
 
 ## Installation
 
@@ -145,26 +151,26 @@ ace <- twinlm(y ~ 1, data=d, DZ="DZ", zyg="zyg", id="id")
 ace
 #>        Estimate Std. Error Z value  Pr(>|z|)
 #> y     -0.019439   0.041817 -0.4649     0.642
-#> sd(A)  0.902004   0.203739  4.4273 9.544e-06
-#> sd(C)  1.137025   0.132852  8.5586 < 2.2e-16
-#> sd(E)  1.728992   0.037408 46.2194 < 2.2e-16
+#> sd(A)  0.902004   0.203909  4.4236 9.708e-06
+#> sd(C)  1.137025   0.132954  8.5520 < 2.2e-16
+#> sd(E)  1.728992   0.037417 46.2084 < 2.2e-16
 #> 
 #> MZ-pairs DZ-pairs 
 #>     1000     1000 
 #> 
 #> Variance decomposition:
 #>   Estimate 2.5%    97.5%  
-#> A 0.15966  0.01867 0.30065
-#> C 0.25370  0.13920 0.36820
-#> E 0.58664  0.53677 0.63650
+#> A 0.15966  0.01855 0.30077
+#> C 0.25370  0.13911 0.36829
+#> E 0.58664  0.53676 0.63651
 #> 
 #> 
 #>                          Estimate 2.5%    97.5%  
-#> Broad-sense heritability 0.15966  0.01867 0.30065
+#> Broad-sense heritability 0.15966  0.01855 0.30077
 #> 
 #>                        Estimate 2.5%    97.5%  
-#> Correlation within MZ: 0.41336  0.36229 0.46196
-#> Correlation within DZ: 0.33353  0.27933 0.38561
+#> Correlation within MZ: 0.41336  0.36228 0.46197
+#> Correlation within DZ: 0.33353  0.27931 0.38564
 #> 
 #> 'log Lik.' -8779.953 (df=4)
 #> AIC: 17567.91 
@@ -180,28 +186,28 @@ ace2 <- twinlm(y ~ x1+x2, data=d, DZ="DZ", zyg="zyg", id="id", type="ace")
 summary(ace2)
 #>        Estimate Std. Error  Z value Pr(>|z|)
 #> y     -0.026049   0.034844  -0.7476   0.4547
-#> sd(A)  1.066060   0.072890  14.6256   <2e-16
-#> sd(C)  0.980740   0.073569  13.3309   <2e-16
-#> sd(E)  0.979980   0.021887  44.7736   <2e-16
-#> y~x1   1.006963   0.021900  45.9807   <2e-16
-#> y~x2  -0.993802   0.021962 -45.2512   <2e-16
+#> sd(A)  1.066060   0.072910  14.6215   <2e-16
+#> sd(C)  0.980740   0.073589  13.3273   <2e-16
+#> sd(E)  0.979980   0.021887  44.7748   <2e-16
+#> y~x1   1.006963   0.021900  45.9806   <2e-16
+#> y~x2  -0.993802   0.021962 -45.2511   <2e-16
 #> 
 #> MZ-pairs DZ-pairs 
 #>     1000     1000 
 #> 
 #> Variance decomposition:
 #>   Estimate 2.5%    97.5%  
-#> A 0.37156  0.27300 0.47012
-#> C 0.31446  0.22643 0.40250
-#> E 0.31398  0.28381 0.34414
+#> A 0.37156  0.27297 0.47015
+#> C 0.31446  0.22640 0.40253
+#> E 0.31398  0.28382 0.34414
 #> 
 #> 
 #>                          Estimate 2.5%    97.5%  
-#> Broad-sense heritability 0.37156  0.27300 0.47012
+#> Broad-sense heritability 0.37156  0.27297 0.47015
 #> 
 #>                        Estimate 2.5%    97.5%  
 #> Correlation within MZ: 0.68602  0.65467 0.71502
-#> Correlation within DZ: 0.50024  0.45538 0.54257
+#> Correlation within DZ: 0.50024  0.45537 0.54258
 #> 
 #> 'log Lik.' -7449.697 (df=6)
 #> AIC: 14911.39 
@@ -231,9 +237,9 @@ b0 <- bptwin.time(cancer ~ 1, data=prt0, id="id", zyg="zyg", DZ="DZ", type="cor"
 summary(b0)
 #> 
 #>                Estimate   Std.Err        Z   p-value    
-#> (Intercept)   -1.348185  0.026276 -51.3086 < 2.2e-16 ***
-#> atanh(rho) MZ  0.736009  0.087839   8.3790 < 2.2e-16 ***
-#> atanh(rho) DZ  0.353021  0.068234   5.1737 2.295e-07 ***
+#> (Intercept)   -1.348188  0.026276 -51.3086 < 2.2e-16 ***
+#> atanh(rho) MZ  0.735992  0.087838   8.3789 < 2.2e-16 ***
+#> atanh(rho) DZ  0.353023  0.068234   5.1737 2.295e-07 ***
 #> ---
 #> Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
 #> 
@@ -241,26 +247,26 @@ summary(b0)
 #>  1994/3618   997/1809            
 #> 
 #>                            Estimate 2.5%    97.5%  
-#> Tetrachoric correlation MZ 0.62673  0.51083 0.72025
+#> Tetrachoric correlation MZ 0.62672  0.51081 0.72024
 #> Tetrachoric correlation DZ 0.33905  0.21584 0.45164
 #> 
 #> MZ:
 #>                      Estimate 2.5%    97.5%  
 #> Concordance          0.03504  0.02779 0.04409
-#> Casewise Concordance 0.39459  0.31876 0.47585
-#> Marginal             0.08880  0.08086 0.09744
-#> Rel.Recur.Risk       4.44359  3.50527 5.38190
-#> log(OR)              2.34135  1.87109 2.81161
+#> Casewise Concordance 0.39458  0.31876 0.47584
+#> Marginal             0.08880  0.08086 0.09743
+#> Rel.Recur.Risk       4.44351  3.50521 5.38182
+#> log(OR)              2.34131  1.87105 2.81157
 #> DZ:
 #>                      Estimate 2.5%    97.5%  
 #> Concordance          0.01952  0.01449 0.02625
 #> Casewise Concordance 0.21983  0.16667 0.28415
-#> Marginal             0.08880  0.08086 0.09744
-#> Rel.Recur.Risk       2.47555  1.81094 3.14015
-#> log(OR)              1.23087  0.81019 1.65155
+#> Marginal             0.08880  0.08086 0.09743
+#> Rel.Recur.Risk       2.47556  1.81096 3.14016
+#> log(OR)              1.23088  0.81020 1.65156
 #> 
 #>                          Estimate 2.5%    97.5%  
-#> Broad-sense heritability 0.57535  0.25792 0.89278
+#> Broad-sense heritability 0.57533  0.25790 0.89276
 #> 
 #> 
 #> Event of interest before time 95
@@ -274,9 +280,9 @@ b1 <- bptwin.time(cancer ~ 1, data=prt0, id="id", zyg="zyg", DZ="DZ", type="ace"
 summary(b1)
 #> 
 #>             Estimate  Std.Err        Z p-value    
-#> (Intercept) -2.20664  0.16463 -13.4037  <2e-16 ***
-#> log(var(A))  0.43260  0.39144   1.1051  0.2691    
-#> log(var(C)) -1.98286  2.52294  -0.7859  0.4319    
+#> (Intercept) -2.20664  0.16463 -13.4033  <2e-16 ***
+#> log(var(A))  0.43260  0.39149   1.1050  0.2691    
+#> log(var(C)) -1.98289  2.52342  -0.7858  0.4320    
 #> ---
 #> Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
 #> 
@@ -284,29 +290,29 @@ summary(b1)
 #>  1994/3618   997/1809            
 #> 
 #>                    Estimate 2.5%     97.5%   
-#> A                   0.57533  0.25794  0.89271
-#> C                   0.05139 -0.20832  0.31110
-#> E                   0.37328  0.26875  0.47782
-#> MZ Tetrachoric Cor  0.62672  0.51082  0.72024
-#> DZ Tetrachoric Cor  0.33905  0.21586  0.45163
+#> A                   0.57533  0.25790  0.89276
+#> C                   0.05139 -0.20836  0.31114
+#> E                   0.37328  0.26874  0.47782
+#> MZ Tetrachoric Cor  0.62672  0.51081  0.72024
+#> DZ Tetrachoric Cor  0.33905  0.21584  0.45164
 #> 
 #> MZ:
 #>                      Estimate 2.5%    97.5%  
 #> Concordance          0.03504  0.02779 0.04409
 #> Casewise Concordance 0.39458  0.31876 0.47584
 #> Marginal             0.08880  0.08086 0.09743
-#> Rel.Recur.Risk       4.44351  3.50523 5.38179
-#> log(OR)              2.34131  1.87106 2.81155
+#> Rel.Recur.Risk       4.44351  3.50520 5.38182
+#> log(OR)              2.34131  1.87104 2.81157
 #> DZ:
 #>                      Estimate 2.5%    97.5%  
 #> Concordance          0.01952  0.01449 0.02625
-#> Casewise Concordance 0.21983  0.16668 0.28414
+#> Casewise Concordance 0.21983  0.16667 0.28415
 #> Marginal             0.08880  0.08086 0.09743
-#> Rel.Recur.Risk       2.47556  1.81104 3.14008
-#> log(OR)              1.23088  0.81026 1.65151
+#> Rel.Recur.Risk       2.47556  1.81095 3.14017
+#> log(OR)              1.23088  0.81020 1.65156
 #> 
 #>                          Estimate 2.5%    97.5%  
-#> Broad-sense heritability 0.57533  0.25794 0.89271
+#> Broad-sense heritability 0.57533  0.25790 0.89276
 #> 
 #> 
 #> Event of interest before time 95
@@ -353,7 +359,7 @@ abline(h=summary(bpmz)$prob["Concordance",],lwd=c(2,1,1),col="lightgray",lty=2)
 
 <img src="man/figures/README-prtcomprisk-1.png" alt="" width="50%" />
 
-## Examples: Cox model, RMST
+## Examples: Cox model, Standardization G-computation
 
 We can fit the Cox model and compute many useful summaries, such as
 restricted mean survival and stanardized treatment effects
@@ -381,8 +387,8 @@ restricted mean survival and stanardized treatment effects
 #>       Estimate  Std.Err       2.5%      97.5%   P-value
 #> ps0 -0.1477619 0.109562 -0.3624994 0.06697567 0.1774462
 #> ratio: 
-#>  Estimate      2.5%     97.5% 
-#> 0.8626365 0.6959347 1.0692695 
+#>      Estimate      2.5%    97.5%
+#> ps0 0.8626365 0.6959347 1.069269
 #> 
 #> Average Treatment effect:  survival-difference (G-estimator) :
 #>       Estimate    Std.Err        2.5%     97.5%   P-value
@@ -393,73 +399,14 @@ restricted mean survival and stanardized treatment effects
 #>     Estimate   Std.Err        2.5%     97.5%   P-value
 #> ps0 0.230711 0.1504459 -0.06415759 0.5255796 0.1251491
 #> ratio: 
-#>  Estimate      2.5%     97.5% 
-#> 1.2594952 0.9378572 1.6914390
+#>     Estimate      2.5%    97.5%
+#> ps0 1.259495 0.9378572 1.691439
 
  sst <- survivalGtime(ss,bmt,n=50)
  plot(sst,type=c("survival","risk","survival.ratio")[1])
 ```
 
 <img src="man/figures/README-coxrmst-1.png" alt="" width="50%" />
-
-Based on the phreg we can also compute the restricted mean survival time
-and years lost (via Kaplan-Meier estimates). The function does it for
-all times at once and can be plotted as restricted mean survival or
-years lost at the different time horizons
-
-``` r
- out1 <- phreg(Surv(time,cause!=0)~strata(tcell,platelet),data=bmt)
- 
- rm1 <- resmean_phreg(out1, times=c(50))
- summary(rm1)
-#>                     strata times    rmean se.rmean    lower    upper years.lost
-#> tcell=0, platelet=0      0    50 20.48245 1.411055 17.89542 23.44348   29.51755
-#> tcell=0, platelet=1      1    50 28.33071 2.196175 24.33733 32.97934   21.66929
-#> tcell=1, platelet=0      2    50 22.74596 4.053717 16.04005 32.25544   27.25404
-#> tcell=1, platelet=1      3    50 26.11565 4.230688 19.01112 35.87517   23.88435
- par(mfrow=c(1, 2))
- plot(rm1,se=1)
- plot(rm1,years.lost=TRUE,se=1)
-```
-
-<img src="man/figures/README-unnamed-chunk-2-1.png" alt="" width="50%" />
-
-For competing risks the years lost can be decomposed into different
-causes and is based on the integrated Aalen-Johansen estimators for the
-different strata
-
-``` r
- ## years.lost decomposed into causes
- drm1 <- cif_yearslost(Event(time,cause)~strata(tcell,platelet),data=bmt,times=50)
- par(mfrow=c(1,2)); plot(drm1,cause=1,se=1); title(main="Cause 1"); plot(drm1,cause=2,se=1); title(main="Cause 2")
-```
-
-<img src="man/figures/README-yearslostcause-1.png" alt="" width="50%" />
-
-``` r
- summary(drm1)
-#> $estimate
-#> $estimate$intF_1
-#>                     strata times   intF_1 se.intF_1 lower_intF_1 upper_intF_1
-#> tcell=0, platelet=0      0    50 21.36784  1.476647    18.661106     24.46717
-#> tcell=0, platelet=1      1    50 12.97924  2.047516     9.527297     17.68191
-#> tcell=1, platelet=0      2    50 12.64543  4.089981     6.708487     23.83649
-#> tcell=1, platelet=1      3    50 11.80934  3.673701     6.418453     21.72807
-#> 
-#> $estimate$intF_2
-#>                     strata times    intF_2 se.intF_2 lower_intF_2 upper_intF_2
-#> tcell=0, platelet=0      0    50  8.149711  1.094520     6.263606     10.60376
-#> tcell=0, platelet=1      1    50  8.690047  1.712441     5.905902     12.78669
-#> tcell=1, platelet=0      2    50 14.608610  3.730259     8.856404     24.09685
-#> tcell=1, platelet=1      3    50 12.075008  3.890207     6.421784     22.70487
-#> 
-#> 
-#> $total.years.lost
-#> [1] 29.51755 21.66929 27.25404 23.88435
-```
-
-Computations are again done for all time horizons at once as illustrated
-in the plot.
 
 ## Examples: Cox model IPTW
 
@@ -499,6 +446,66 @@ head(IC(fit))
 #> 6 -1.793372
 ```
 
+## Examples: RMST and RMTL for survival and competing risks
+
+Based on the phreg we can also compute the restricted mean survival time
+and years lost (via Kaplan-Meier estimates). The function does it for
+all times at once and can be plotted as restricted mean survival or
+years lost at the different time horizons
+
+``` r
+ data(bmt)
+ bmt$time <- bmt$time+runif(408)*0.001
+ bmt$event <- (bmt$cause!=0)*1
+ dfactor(bmt) <- tcell.f~tcell
+
+ out1 <- phreg(Surv(time,cause!=0)~strata(tcell,platelet),data=bmt)
+ 
+ rm1 <- resmean_phreg(out1, times=c(50))
+ summary(rm1)
+#>                     Estimate Std.Err  2.5% 97.5%   P-value
+#> tcell=0, platelet=0    20.48   1.411 17.72 23.25 9.546e-48
+#> tcell=0, platelet=1    28.32   2.196 24.02 32.63 4.698e-38
+#> tcell=1, platelet=0    22.75   4.054 14.80 30.69 2.010e-08
+#> tcell=1, platelet=1    26.12   4.231 17.82 34.41 6.704e-10
+ par(mfrow=c(1, 2))
+ plot(rm1,se=1)
+ plot(rm1,years.lost=TRUE,se=1)
+```
+
+<img src="man/figures/README-unnamed-chunk-2-1.png" alt="" width="50%" />
+
+For competing risks the years lost can be decomposed into different
+causes and is based on the integrated Aalen-Johansen estimators for the
+different strata
+
+``` r
+ ## years.lost decomposed into causes
+ drm1 <- cif_yearslost(Event(time,cause)~strata(tcell,platelet),data=bmt,times=50)
+ par(mfrow=c(1,2)); plot(drm1,cause=1,se=1); title(main="Cause 1"); plot(drm1,cause=2,se=1); title(main="Cause 2")
+```
+
+<img src="man/figures/README-yearslostcause-1.png" alt="" width="50%" />
+
+``` r
+ summary(drm1)
+#> cause1 
+#>                     Estimate Std.Err   2.5% 97.5%   P-value
+#> tcell=0, platelet=0    21.37   1.477 18.474 24.26 1.860e-47
+#> tcell=0, platelet=1    12.99   2.048  8.972 17.00 2.283e-10
+#> tcell=1, platelet=0    12.65   4.090  4.629 20.66 1.989e-03
+#> tcell=1, platelet=1    11.81   3.674  4.609 19.01 1.306e-03
+#> cause2 
+#>                     Estimate Std.Err  2.5% 97.5%   P-value
+#> tcell=0, platelet=0    8.148   1.094 6.003 10.29 9.691e-14
+#> tcell=0, platelet=1    8.690   1.712 5.333 12.05 3.884e-07
+#> tcell=1, platelet=0   14.609   3.730 7.297 21.92 8.994e-05
+#> tcell=1, platelet=1   12.075   3.890 4.450 19.70 1.910e-03
+```
+
+Computations are again done for all time horizons at once as illustrated
+in the plot.
+
 ## Examples: Competing risks regression, Binomial Regression
 
 We can fit the logistic regression model at a specific time-point with
@@ -510,33 +517,35 @@ data(bmt); bmt$time <- bmt$time+runif(408)*0.001
 
 out <- binreg(Event(time,cause)~tcell+platelet,bmt,time=50)
 summary(out)
+#> Regression: outcome = cif, link = logit
+#> 
 #>    n events
 #>  408    160
 #> 
 #>  408 clusters
 #> coeffients:
 #>              Estimate   Std.Err      2.5%     97.5% P-value
-#> (Intercept) -0.180371  0.126757 -0.428811  0.068068  0.1547
-#> tcell       -0.418682  0.345438 -1.095729  0.258364  0.2255
-#> platelet    -0.436959  0.240977 -0.909266  0.035349  0.0698
+#> (Intercept) -0.180389  0.126751 -0.428816  0.068038  0.1547
+#> tcell       -0.419034  0.345489 -1.096180  0.258112  0.2252
+#> platelet    -0.436925  0.240978 -0.909233  0.035383  0.0698
 #> 
 #> exp(coeffients):
 #>             Estimate    2.5%  97.5%
-#> (Intercept)  0.83496 0.65128 1.0704
-#> tcell        0.65791 0.33430 1.2948
-#> platelet     0.64600 0.40282 1.0360
+#> (Intercept)  0.83495 0.65128 1.0704
+#> tcell        0.65768 0.33415 1.2945
+#> platelet     0.64602 0.40283 1.0360
 head(IC(out))
-#>        [,1]     [,2]    [,3]
-#> 1 -2.834084 1.633524 2.52025
-#> 2 -2.834084 1.633524 2.52025
-#> 3 -2.834084 1.633524 2.52025
-#> 4 -2.834084 1.633524 2.52025
-#> 5 -2.834084 1.633524 2.52025
-#> 6 -2.834084 1.633524 2.52025
+#>        [,1]     [,2]     [,3]
+#> 1 -2.834074 1.633533 2.520281
+#> 2 -2.834074 1.633533 2.520281
+#> 3 -2.834074 1.633533 2.520281
+#> 4 -2.834074 1.633533 2.520281
+#> 5 -2.834074 1.633533 2.520281
+#> 6 -2.834074 1.633533 2.520281
  predict(out,data.frame(tcell=c(0,1),platelet=c(1,1)),se=TRUE)
 #>        pred         se     lower     upper
-#> 1 0.3503890 0.04848653 0.2553554 0.4454226
-#> 2 0.2619201 0.06969710 0.1253138 0.3985265
+#> 1 0.3503926 0.04848720 0.2553577 0.4454275
+#> 2 0.2618552 0.06969753 0.1252481 0.3984624
 ```
 
 ## Examples: Brier-score for Binomial Regression
@@ -568,18 +577,18 @@ head(IC(out))
 #> 
 #>   time = 50
 #>          model   Brier     SE   lower   upper
-#>  null.bbrierCV -1.4169 0.0195 -1.4551 -1.3787
-#>          small -1.4477 0.0274 -1.5013 -1.3941
-#>           full -1.4508 0.0308 -1.5112 -1.3905
+#>  null.bbrierCV -1.4156 0.0197 -1.4543 -1.3769
+#>          small -1.4450 0.0273 -1.4985 -1.3916
+#>           full -1.4364 0.0334 -1.5019 -1.3709
 #> -------------------------------------------------------- 
 #> 
 #> Model comparisons (delta CV Brier):
 #> 
 #>   time = 50
 #>  time model     reference delta.Brier     SE   lower  upper      P
-#>    50 small null.bbrierCV     -0.0308 0.0207 -0.0714 0.0097 0.1363
-#>    50  full null.bbrierCV     -0.0339 0.0253 -0.0836 0.0157 0.1806
-#>    50  full         small     -0.0031 0.0149 -0.0322 0.0260 0.8345
+#>    50 small null.bbrierCV     -0.0295 0.0202 -0.0691 0.0102 0.1453
+#>    50  full null.bbrierCV     -0.0208 0.0272 -0.0741 0.0324 0.4433
+#>    50  full         small      0.0086 0.0200 -0.0305 0.0477 0.6653
 #> -------------------------------------------------------- 
 #> 
 #> Note: use summary(fit, transform = exp) for Brier scores on the original scale.
@@ -601,18 +610,18 @@ head(IC(out))
 #> 
 #>   time = 50
 #>          model  Brier     SE  lower  upper
-#>  null.bbrierCV 0.2425 0.0047 0.2332 0.2517
-#>          small 0.2351 0.0064 0.2225 0.2477
-#>           full 0.2344 0.0072 0.2202 0.2485
+#>  null.bbrierCV 0.2428 0.0048 0.2334 0.2522
+#>          small 0.2357 0.0064 0.2231 0.2483
+#>           full 0.2378 0.0079 0.2222 0.2534
 #> -------------------------------------------------------- 
 #> 
 #> Model comparisons (delta CV Brier):
 #> 
 #>   time = 50
 #>  time model     reference delta.Brier     SE   lower  upper      P
-#>    50 small null.bbrierCV     -0.0074 0.0049 -0.0169 0.0022 0.1313
-#>    50  full null.bbrierCV     -0.0081 0.0060 -0.0198 0.0036 0.1742
-#>    50  full         small     -0.0007 0.0035 -0.0076 0.0061 0.8343
+#>    50 small null.bbrierCV     -0.0071 0.0048 -0.0164 0.0023 0.1404
+#>    50  full null.bbrierCV     -0.0050 0.0065 -0.0177 0.0077 0.4387
+#>    50  full         small      0.0020 0.0047 -0.0073 0.0113 0.6666
 #> --------------------------------------------------------
 ```
 
@@ -639,13 +648,13 @@ summary(or)
 #>  408 clusters
 #> coefficients:
 #>           Estimate      S.E.   dU^-1/2 P-value
-#> platelet -0.454687  0.235394  0.187994  0.0534
-#> age       0.390212  0.097676  0.083637  0.0001
+#> platelet -0.454565  0.235420  0.187997  0.0535
+#> age       0.390183  0.097674  0.083636  0.0001
 #> 
 #> exp(coefficients):
 #>          Estimate    2.5%  97.5%
-#> platelet  0.63465 0.40010 1.0067
-#> age       1.47729 1.21990 1.7890
+#> platelet  0.63472 0.40012 1.0069
+#> age       1.47725 1.21987 1.7889
 par(mfrow=c(1,2))
  ## to see baseline 
 plot(or)
@@ -671,13 +680,13 @@ Similarly, the Fine-Gray model can be estimated using IPCW adjustment
 #>  408 clusters
 #> coefficients:
 #>           Estimate      S.E.   dU^-1/2 P-value
-#> platelet -0.424370  0.180815  0.187822  0.0189
-#> age       0.342156  0.079879  0.086293  0.0000
+#> platelet -0.424470  0.180813  0.187823  0.0189
+#> age       0.341850  0.079846  0.086279  0.0000
 #> 
 #> exp(coefficients):
 #>          Estimate    2.5%  97.5%
-#> platelet  0.65418 0.45897 0.9324
-#> age       1.40798 1.20394 1.6466
+#> platelet  0.65412 0.45893 0.9323
+#> age       1.40755 1.20364 1.6460
 ## baselines
 
 plot(fg)
@@ -697,13 +706,13 @@ plot(pfg,se=1)
 
 ## influence functions of regression coefficients
 head(iid(fg))
-#>      platelet          age
-#> 1 0.004952983  0.000124585
-#> 2 0.005348041 -0.002234595
-#> 3 0.006068740 -0.008724149
-#> 4 0.006042657 -0.008421442
-#> 5 0.004731565  0.001184006
-#> 6 0.006330810 -0.012173352
+#>      platelet           age
+#> 1 0.004953183  0.0001246371
+#> 2 0.005347617 -0.0022334433
+#> 3 0.006066954 -0.0087177952
+#> 4 0.006040927 -0.0084153825
+#> 5 0.004732081  0.0011837861
+#> 6 0.006328440 -0.0121633783
 ```
 
 and we can get standard errors for predictions based on the influence
@@ -714,8 +723,8 @@ used in the predict function)
 baseid <- iidBaseline(fg,time=40)
 FGprediid(baseid,nd)
 #>           pred     se-log     lower     upper
-#> [1,] 0.2786898 0.23979272 0.1741843 0.4458954
-#> [2,] 0.4505650 0.07265567 0.3907624 0.5195197
+#> [1,] 0.2787353 0.23977631 0.1742184 0.4459538
+#> [2,] 0.4505935 0.07265927 0.3907844 0.5195563
 ```
 
 further G-estimation can be done
@@ -726,20 +735,20 @@ further G-estimation can be done
  summary(survivalG(fg1,bmt,50))
 #> G-estimator :
 #>       Estimate Std.Err   2.5%  97.5%   P-value
-#> risk0   0.4332 0.02749 0.3793 0.4870 6.332e-56
-#> risk1   0.2727 0.05864 0.1577 0.3876 3.318e-06
+#> risk0   0.4332 0.02749 0.3793 0.4871 6.338e-56
+#> risk1   0.2726 0.05862 0.1577 0.3875 3.303e-06
 #> 
 #> Average Treatment effect: difference (G-estimator) :
 #>     Estimate Std.Err   2.5%    97.5% P-value
-#> ps0  -0.1605 0.06354 -0.285 -0.03595 0.01155
+#> ps0  -0.1605 0.06351 -0.285 -0.03605 0.01149
 #> 
 #> Average Treatment effect: ratio (G-estimator) :
 #> log-ratio: 
 #>       Estimate   Std.Err       2.5%       97.5%    P-value
-#> ps0 -0.4627923 0.2212235 -0.8963823 -0.02920229 0.03644142
+#> ps0 -0.4629861 0.2211724 -0.8964761 -0.02949611 0.03632002
 #> ratio: 
-#>  Estimate      2.5%     97.5% 
-#> 0.6295234 0.4080432 0.9712200
+#>      Estimate      2.5%     97.5%
+#> ps0 0.6294014 0.4080049 0.9709347
 ```
 
 ## Examples: Marginal mean for recurrent events
@@ -873,30 +882,30 @@ and G-computation
 #>  2132 clusters
 #> coefficients:
 #>              Estimate       S.E.    dU^-1/2 P-value
-#> treatment1 -0.1037358  0.0641060  0.0538440  0.1056
-#> age         0.0158460  0.0076257  0.0065148  0.0377
+#> treatment1 -0.1073019  0.0641362  0.0537891  0.0943
+#> age         0.0174642  0.0077722  0.0065034  0.0246
 #> 
 #> exp(coefficients):
 #>            Estimate    2.5%  97.5%
-#> treatment1  0.90146 0.79503 1.0222
-#> age         1.01597 1.00090 1.0313
+#> treatment1  0.89825 0.79215 1.0186
+#> age         1.01762 1.00223 1.0332
  summary(survivalG(GLout,hfactioncpx12,time=4))
 #> G-estimator :
 #>       Estimate Std.Err  2.5% 97.5%    P-value
-#> risk0    2.636  0.1202 2.400 2.872 1.652e-106
-#> risk1    2.376  0.1177 2.145 2.607  1.284e-90
+#> risk0    2.639  0.1210 2.402 2.877 1.763e-105
+#> risk1    2.371  0.1172 2.141 2.601  5.667e-91
 #> 
 #> Average Treatment effect: difference (G-estimator) :
-#>    Estimate Std.Err    2.5%   97.5% P-value
-#> p2  -0.2597  0.1602 -0.5736 0.05417  0.1049
+#>    Estimate Std.Err    2.5%  97.5% P-value
+#> p2  -0.2686  0.1602 -0.5826 0.0455 0.09374
 #> 
 #> Average Treatment effect: ratio (G-estimator) :
 #> log-ratio: 
-#>      Estimate    Std.Err       2.5%      97.5%   P-value
-#> p2 -0.1037358 0.06410601 -0.2293812 0.02190971 0.1056215
+#>      Estimate   Std.Err       2.5%      97.5%    P-value
+#> p2 -0.1073019 0.0641362 -0.2330065 0.01840274 0.09432102
 #> ratio: 
-#>  Estimate      2.5%     97.5% 
-#> 0.9014635 0.7950254 1.0221515
+#>     Estimate      2.5%    97.5%
+#> p2 0.8982544 0.7921484 1.018573
 ```
 
 ## Examples: Fixed time modelling for recurrent events
@@ -945,63 +954,52 @@ get these estimates via IPCW adjustment and then we can do regression
                          cens.model=~strata(platelet,tcell),model="lin")
  estimate(out)
 #>                        Estimate Std.Err  2.5% 97.5%   P-value
-#> inttcell=0, platelet=0    13.61  0.8314 11.98 15.24 3.450e-60
-#> inttcell=0, platelet=1    18.90  1.2694 16.42 21.39 3.757e-50
-#> inttcell=1, platelet=0    16.19  2.4057 11.48 20.91 1.678e-11
-#> inttcell=1, platelet=1    17.77  2.4533 12.96 22.58 4.402e-13
+#> inttcell=0, platelet=0    13.61  0.8315 11.98 15.24 3.463e-60
+#> inttcell=0, platelet=1    18.90  1.2694 16.42 21.39 3.720e-50
+#> inttcell=1, platelet=0    16.19  2.4057 11.48 20.91 1.680e-11
+#> inttcell=1, platelet=1    17.77  2.4532 12.96 22.58 4.395e-13
  head(iid(out))
 #>          [,1] [,2] [,3] [,4]
-#> 1 -0.05341304    0    0    0
-#> 2 -0.05341074    0    0    0
-#> 3 -0.05344765    0    0    0
-#> 4 -0.05341970    0    0    0
-#> 5 -0.05341166    0    0    0
-#> 6 -0.05342025    0    0    0
+#> 1 -0.05340888    0    0    0
+#> 2 -0.05342000    0    0    0
+#> 3 -0.05341546    0    0    0
+#> 4 -0.05344702    0    0    0
+#> 5 -0.05341307    0    0    0
+#> 6 -0.05343606    0    0    0
  ## same as 
  out1 <- phreg(Surv(time,cause!=0)~strata(tcell,platelet),data=bmt)
  rm1 <- resmean_phreg(out1,times=30)
  summary(rm1)
-#>                     strata times    rmean  se.rmean    lower    upper
-#> tcell=0, platelet=0      0    30 13.60589 0.8314022 12.07017 15.33701
-#> tcell=0, platelet=1      1    30 18.90341 1.2691157 16.57270 21.56191
-#> tcell=1, platelet=0      2    30 16.19423 2.4002608 12.11150 21.65324
-#> tcell=1, platelet=1      3    30 17.76800 2.4418267 13.57249 23.26043
-#>                     years.lost
-#> tcell=0, platelet=0   16.39411
-#> tcell=0, platelet=1   11.09659
-#> tcell=1, platelet=0   13.80577
-#> tcell=1, platelet=1   12.23200
+#>                     Estimate Std.Err  2.5% 97.5%   P-value
+#> tcell=0, platelet=0    13.61  0.8314 11.98 15.24 3.413e-60
+#> tcell=0, platelet=1    18.90  1.2691 16.42 21.39 3.522e-50
+#> tcell=1, platelet=0    16.19  2.4002 11.49 20.90 1.512e-11
+#> tcell=1, platelet=1    17.77  2.4418 12.98 22.55 3.420e-13
  
  ## competing risks years-lost for cause 1  
  out1 <- resmeanIPCW(Event(time,cause)~-1+int,bmt,time=30,cause=1,
                        cens.model=~strata(platelet,tcell),model="lin")
  estimate(out1)
 #>                        Estimate Std.Err   2.5%  97.5%   P-value
-#> inttcell=0, platelet=0   12.103  0.8507 10.436 13.770 6.174e-46
-#> inttcell=0, platelet=1    6.883  1.1739  4.582  9.184 4.538e-09
-#> inttcell=1, platelet=0    7.259  2.3528  2.648 11.871 2.033e-03
-#> inttcell=1, platelet=1    5.779  2.0922  1.679  9.880 5.737e-03
+#> inttcell=0, platelet=0   12.103  0.8507 10.436 13.770 6.168e-46
+#> inttcell=0, platelet=1    6.883  1.1739  4.582  9.184 4.534e-09
+#> inttcell=1, platelet=0    7.260  2.3530  2.648 11.872 2.033e-03
+#> inttcell=1, platelet=1    5.779  2.0921  1.679  9.880 5.737e-03
  ## same as 
  drm1 <- cif_yearslost(Event(time,cause)~strata(tcell,platelet),data=bmt,times=30)
  summary(drm1)
-#> $estimate
-#> $estimate$intF_1
-#>                     strata times    intF_1 se.intF_1 lower_intF_1 upper_intF_1
-#> tcell=0, platelet=0      0    30 12.102992 0.8506682    10.545456     13.89057
-#> tcell=0, platelet=1      1    30  6.882771 1.1738748     4.927069      9.61475
-#> tcell=1, platelet=0      2    30  7.259348 2.3528345     3.846040     13.70192
-#> tcell=1, platelet=1      3    30  5.779466 2.0921601     2.842849     11.74956
-#> 
-#> $estimate$intF_2
-#>                     strata times   intF_2 se.intF_2 lower_intF_2 upper_intF_2
-#> tcell=0, platelet=0      0    30 4.291114 0.6160289     3.238711     5.685489
-#> tcell=0, platelet=1      1    30 4.213818 0.9055750     2.765332     6.421022
-#> tcell=1, platelet=0      2    30 6.546420 1.9700298     3.629525    11.807501
-#> tcell=1, platelet=1      3    30 6.452530 2.0812174     3.429107    12.141686
-#> 
-#> 
-#> $total.years.lost
-#> [1] 16.39411 11.09659 13.80577 12.23200
+#> cause1 
+#>                     Estimate Std.Err   2.5%  97.5%   P-value
+#> tcell=0, platelet=0   12.103  0.8507 10.436 13.770 6.168e-46
+#> tcell=0, platelet=1    6.883  1.1739  4.582  9.184 4.534e-09
+#> tcell=1, platelet=0    7.260  2.3530  2.648 11.872 2.033e-03
+#> tcell=1, platelet=1    5.779  2.0921  1.679  9.880 5.737e-03
+#> cause2 
+#>                     Estimate Std.Err  2.5%  97.5%   P-value
+#> tcell=0, platelet=0    4.291  0.6160 3.084  5.499 3.267e-12
+#> tcell=0, platelet=1    4.214  0.9055 2.439  5.988 3.267e-06
+#> tcell=1, platelet=0    6.546  1.9699 2.686 10.407 8.896e-04
+#> tcell=1, platelet=1    6.452  2.0812 2.373 10.532 1.933e-03
 ```
 
 ## Examples: Average treatment effects (ATE) for survival or competing risks
@@ -1014,51 +1012,53 @@ probabilty of dying
  brs <- binregATE(Event(time,cause)~tcell+platelet+age,bmt,time=50,cause=1,
       treat.model=tcell~platelet+age)
  summary(brs)
+#> Regression: outcome = cif, link = logit
+#> 
 #>    n events
 #>  408    160
 #> 
 #>  408 clusters
 #> coeffients:
 #>              Estimate   Std.Err      2.5%     97.5% P-value
-#> (Intercept) -0.198956  0.130987 -0.455687  0.057774  0.1288
-#> tcell1      -0.636967  0.356613 -1.335917  0.061983  0.0741
-#> platelet    -0.344844  0.246016 -0.827026  0.137338  0.1610
-#> age          0.437263  0.107269  0.227021  0.647506  0.0000
+#> (Intercept) -0.199027  0.130985 -0.455753  0.057698  0.1286
+#> tcell1      -0.637878  0.356670 -1.336939  0.061183  0.0737
+#> platelet    -0.344104  0.246032 -0.826318  0.138110  0.1619
+#> age          0.437366  0.107272  0.227117  0.647615  0.0000
 #> 
 #> exp(coeffients):
 #>             Estimate    2.5%  97.5%
-#> (Intercept)  0.81959 0.63401 1.0595
-#> tcell1       0.52889 0.26292 1.0639
-#> platelet     0.70833 0.43735 1.1472
-#> age          1.54846 1.25486 1.9108
+#> (Intercept)  0.81953 0.63397 1.0594
+#> tcell1       0.52841 0.26265 1.0631
+#> platelet     0.70886 0.43766 1.1481
+#> age          1.54862 1.25498 1.9110
 #> 
 #> Average Treatment effects (G-formula) :
 #>             Estimate    Std.Err       2.5%      97.5% P-value
-#> treat0     0.4287614  0.0275128  0.3748373  0.4826854  0.0000
-#> treat1     0.2899952  0.0659099  0.1608141  0.4191763  0.0000
-#> treat:1-0 -0.1387662  0.0717785 -0.2794495  0.0019171  0.0532
+#> treat0     0.4287982  0.0275146  0.3748705  0.4827259  0.0000
+#> treat1     0.2898452  0.0659015  0.1606807  0.4190098  0.0000
+#> treat:1-0 -0.1389529  0.0717718 -0.2796231  0.0017173  0.0529
 #> 
 #> Average Treatment effects (double robust) :
 #>            Estimate   Std.Err      2.5%     97.5% P-value
-#> treat0     0.428174  0.027614  0.374050  0.482297  0.0000
-#> treat1     0.250455  0.064791  0.123466  0.377444  0.0001
-#> treat:1-0 -0.177719  0.070146 -0.315203 -0.040234  0.0113
+#> treat0     0.428209  0.027617  0.374082  0.482337  0.0000
+#> treat1     0.250336  0.064791  0.123349  0.377324  0.0001
+#> treat:1-0 -0.177873  0.070146 -0.315357 -0.040389  0.0112
  head(brs$riskDR.iid)
 #>         iidriskDR     iidriskDR
-#> [1,] -0.001158955 -3.553336e-05
-#> [2,] -0.001201019  7.581253e-05
-#> [3,] -0.001326442  3.358536e-04
-#> [4,] -0.001320301  3.246473e-04
-#> [5,] -0.001140702 -9.122365e-05
-#> [6,] -0.001398214  4.593736e-04
+#> [1,] -0.001159038 -3.525017e-05
+#> [2,] -0.001201103  7.613035e-05
+#> [3,] -0.001326528  3.362363e-04
+#> [4,] -0.001320387  3.250279e-04
+#> [5,] -0.001140786 -9.095776e-05
+#> [6,] -0.001398301  4.597740e-04
  head(brs$riskG.iid)
 #>          iidriskG      iidriskG
-#> [1,] -0.001190668 -0.0001527295
-#> [2,] -0.001242368  0.0001090930
-#> [3,] -0.001355202  0.0006919465
-#> [4,] -0.001350615  0.0006680255
-#> [5,] -0.001164435 -0.0002837919
-#> [6,] -0.001404048  0.0009475763
+#> [1,] -0.001190753 -0.0001528432
+#> [2,] -0.001242458  0.0001088942
+#> [3,] -0.001355310  0.0006916005
+#> [4,] -0.001350722  0.0006676847
+#> [5,] -0.001164517 -0.0002838559
+#> [6,] -0.001404163  0.0009471771
 ```
 
 or the the restricted mean survival or years-lost to cause 1
@@ -1066,80 +1066,84 @@ or the the restricted mean survival or years-lost to cause 1
 ``` r
  out <- resmeanATE(Event(time,event)~tcell+platelet,data=bmt,time=40,treat.model=tcell~platelet)
  summary(out)
+#> Regression: outcome = rmst, link = exp
+#> 
 #>    n events
 #>  408    241
 #> 
 #>  408 clusters
 #> coeffients:
 #>              Estimate   Std.Err      2.5%     97.5% P-value
-#> (Intercept)  2.852868  0.062474  2.730420  2.975315  0.0000
-#> tcell1       0.021394  0.122877 -0.219441  0.262228  0.8618
-#> platelet     0.303388  0.090736  0.125549  0.481228  0.0008
+#> (Intercept)  2.852850  0.062472  2.730408  2.975293  0.0000
+#> tcell1       0.021472  0.122889 -0.219385  0.262329  0.8613
+#> platelet     0.303356  0.090731  0.125526  0.481185  0.0008
 #> 
 #> exp(coeffients):
-#>             Estimate     2.5%   97.5%
-#> (Intercept) 17.33743 15.33933 19.5958
-#> tcell1       1.02162  0.80297  1.2998
-#> platelet     1.35444  1.13377  1.6181
+#>             Estimate     2.5%  97.5%
+#> (Intercept) 17.33713 15.33914 19.595
+#> tcell1       1.02170  0.80301  1.300
+#> platelet     1.35440  1.13375  1.618
 #> 
 #> Average Treatment effects (G-formula) :
 #>           Estimate  Std.Err     2.5%    97.5% P-value
-#> treat0    19.26530  0.95915 17.38539 21.14520  0.0000
-#> treat1    19.68189  2.22757 15.31593 24.04785  0.0000
-#> treat:1-0  0.41660  2.41045 -4.30779  5.14098  0.8628
+#> treat0    19.26472  0.95910 17.38493 21.14452  0.0000
+#> treat1    19.68284  2.22796 15.31612 24.04956  0.0000
+#> treat:1-0  0.41812  2.41076 -4.30688  5.14313  0.8623
 #> 
 #> Average Treatment effects (double robust) :
 #>           Estimate  Std.Err     2.5%    97.5% P-value
-#> treat0    19.28438  0.95797 17.40679 21.16196  0.0000
-#> treat1    20.34765  2.54076 15.36786 25.32744  0.0000
-#> treat:1-0  1.06327  2.70951 -4.24728  6.37382  0.6947
+#> treat0    19.28378  0.95791 17.40631 21.16126  0.0000
+#> treat1    20.34794  2.54088 15.36792 25.32797  0.0000
+#> treat:1-0  1.06416  2.70959 -4.24654  6.37486  0.6945
  head(out$riskDR.iid)
-#>        iidriskDR  iidriskDR
-#> [1,] -0.05143273 0.00589505
-#> [2,] -0.05143115 0.00589505
-#> [3,] -0.05145648 0.00589505
-#> [4,] -0.05143730 0.00589505
-#> [5,] -0.05143178 0.00589505
-#> [6,] -0.05143768 0.00589505
+#>        iidriskDR   iidriskDR
+#> [1,] -0.05142861 0.005886916
+#> [2,] -0.05143624 0.005886916
+#> [3,] -0.05143313 0.005886916
+#> [4,] -0.05145479 0.005886916
+#> [5,] -0.05143149 0.005886916
+#> [6,] -0.05144727 0.005886916
  head(out$riskG.iid)
 #>         iidriskG    iidriskG
-#> [1,] -0.05185982 -0.01866233
-#> [2,] -0.05185822 -0.01866186
-#> [3,] -0.05188377 -0.01866936
-#> [4,] -0.05186442 -0.01866368
-#> [5,] -0.05185886 -0.01866205
-#> [6,] -0.05186481 -0.01866379
+#> [1,] -0.05185575 -0.01866173
+#> [2,] -0.05186345 -0.01866399
+#> [3,] -0.05186031 -0.01866307
+#> [4,] -0.05188215 -0.01866948
+#> [5,] -0.05185865 -0.01866258
+#> [6,] -0.05187456 -0.01866725
 
  out1 <- resmeanATE(Event(time,cause)~tcell+platelet,data=bmt,cause=1,time=40,
                     treat.model=tcell~platelet)
  summary(out1)
+#> Regression: outcome = rmtl, link = exp
+#> 
 #>    n events
 #>  408    157
 #> 
 #>  408 clusters
 #> coeffients:
 #>              Estimate   Std.Err      2.5%     97.5% P-value
-#> (Intercept)  2.806166  0.069619  2.669715  2.942617  0.0000
-#> tcell1      -0.374071  0.247673 -0.859500  0.111359  0.1310
-#> platelet    -0.491763  0.164949 -0.815058 -0.168469  0.0029
+#> (Intercept)  2.806168  0.069617  2.669722  2.942615  0.0000
+#> tcell1      -0.374440  0.247758 -0.860036  0.111156  0.1307
+#> platelet    -0.491650  0.164934 -0.814916 -0.168385  0.0029
 #> 
 #> exp(coeffients):
 #>             Estimate     2.5%   97.5%
-#> (Intercept) 16.54636 14.43586 18.9654
-#> tcell1       0.68793  0.42337  1.1178
-#> platelet     0.61155  0.44261  0.8450
+#> (Intercept) 16.54639 14.43595 18.9654
+#> tcell1       0.68767  0.42315  1.1176
+#> platelet     0.61162  0.44268  0.8450
 #> 
 #> Average Treatment effects (G-formula) :
 #>           Estimate  Std.Err     2.5%    97.5% P-value
-#> treat0    14.52990  0.95694 12.65432 16.40547  0.0000
-#> treat1     9.99553  2.37784  5.33505 14.65601  0.0000
-#> treat:1-0 -4.53437  2.57483 -9.58095  0.51221  0.0782
+#> treat0    14.53028  0.95691 12.65478 16.40578   0.000
+#> treat1     9.99210  2.37794  5.33143 14.65278   0.000
+#> treat:1-0 -4.53818  2.57488 -9.58485  0.50849   0.078
 #> 
 #> Average Treatment effects (double robust) :
-#>            Estimate   Std.Err      2.5%     97.5% P-value
-#> treat0     14.51179   0.95790  12.63433  16.38924  0.0000
-#> treat1      9.36367   2.41670   4.62702  14.10031  0.0001
-#> treat:1-0  -5.14812   2.59759 -10.23931  -0.05693  0.0475
+#>             Estimate    Std.Err       2.5%      97.5% P-value
+#> treat0     14.512229   0.957864  12.634851  16.389608  0.0000
+#> treat1      9.362218   2.416828   4.625321  14.099114  0.0001
+#> treat:1-0  -5.150012   2.597684 -10.241379  -0.058645  0.0474
 ```
 
 Here event is 0/1 thus leading to restricted mean and cause taking the
@@ -1228,4 +1232,63 @@ summary(dd,type="log")
 #>  
 #>                     Estimate Std.Err     2.5%  97.5% P-value
 #> [treat0] - [treat1]   0.1548 0.07517 0.007459 0.3021 0.03948
+```
+
+## Examples: Aalen-Johansen for non-markov situation: State-occupation and expected-stay
+
+We estimate state occupation probabilies and length of expected stay
+using the Aalen-Johansen estimator with robust standard errors. The
+standard errors thus hold both for the markov or non-markov case
+
+``` r
+d <- simulate_illness_death(300, csize = 2, seed = 1)
+head(d, 8)
+#>     id cluster from to    tstart     tstop status
+#> 1    1       1    H  I  0.000000  7.551818      1
+#> 301  1       1    I  D  7.551818 19.018430      1
+#> 2    2       1    H  I  0.000000 11.816428      1
+#> 302  2       1    I  I 11.816428 13.898053      0
+#> 3    3       2    H  I  0.000000  1.457067      1
+#> 303  3       2    I  D  1.457067  1.709575      1
+#> 4    4       2    H  I  0.000000  1.397953      1
+#> 304  4       2    I  D  1.397953  6.623875      1
+
+fit <- aalen_johansen(Event(tstart, tstop, status) ~ trans(from, to) + cluster(cluster),
+                      data = d, times = c(5, 10, 20))
+fit
+#> Aalen-Johansen estimate, 3 states, 371 transition times
+#> 470 rows, 150 clusters (robust variance by cluster )
+#> Observed transitions (counts; from rows, to columns):
+#>     to
+#> from H   I   D
+#>    H 0 170  84
+#>    I 0   0 117
+#>    D 0   0   0
+#> Start distribution: H=1, I=0, D=0 
+#> Robust covariance available at times: 5 10 20 
+#>   use summary(fit), pstate_at(), rmst_at(), vcov(fit), aj_lincomb(fit, a)
+
+summary(fit)
+#> Aalen-Johansen estimate with robust standard errors
+#> 470 rows, 150 clusters (variance by cluster )
+#> Start distribution: H=1, I=0, D=0 
+#> 
+#> Observed transitions (from rows, to columns):
+#>     to
+#> from H   I   D
+#>    H 0 170  84
+#>    I 0   0 117
+#>    D 0   0   0
+#> 
+#> State occupation probabilities P(0,t), 95% pointwise intervals (cloglog)
+#>    H                    I                    D                   
+#> 5  0.493 (0.434, 0.550) 0.223 (0.178, 0.271) 0.283 (0.234, 0.334)
+#> 10 0.215 (0.167, 0.268) 0.270 (0.218, 0.324) 0.515 (0.453, 0.573)
+#> 20 0.035 (0.012, 0.077) 0.112 (0.067, 0.170) 0.853 (0.783, 0.902)
+#> 
+#> Expected time in state up to t, 95% pointwise intervals
+#>    H                 I                 D                 
+#> 5  3.61 (3.41, 3.81) 0.65 (0.50, 0.80) 0.74 (0.58, 0.91) 
+#> 10 5.32 (4.91, 5.73) 1.95 (1.64, 2.27) 2.73 (2.34, 3.12) 
+#> 20 6.14 (5.53, 6.75) 4.04 (3.45, 4.64) 9.82 (9.02, 10.61)
 ```

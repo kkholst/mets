@@ -269,8 +269,7 @@ abline(h=smz$prob["Concordance",],lwd=c(2,1,1),col="darkblue")
 abline(h=summary(bpmz)$prob["Concordance",],lwd=c(2,1,1),col="lightgray",lty=2)
 ```
 
-## Examples: Cox model, RMST
-
+## Examples: Cox model, Standardization G-computation
 
 We can fit the Cox model and compute many useful summaries, such as 
 restricted mean survival and  stanardized treatment effects (G-estimation).
@@ -289,6 +288,27 @@ First estimating the standardized survival
  plot(sst,type=c("survival","risk","survival.ratio")[1])
 ```
 
+## Examples: Cox model IPTW
+
+
+We can fit the Cox model with inverse probabilty of treatment weights based on 
+logistic regression. The treatment weights can be time-dependent and then mutiplicative
+weights are applied (see details and vignette). 
+
+```{r coxiptw}
+data(bmt)
+bmt$time <- bmt$time+runif(408)*0.001
+bmt$id <- seq_len(nrow(bmt))
+bmt$event <- (bmt$cause!=0)*1
+dfactor(bmt) <- tcell.f~tcell
+
+fit <- phreg_IPTW(Surv(time,event)~tcell.f+cluster(id),data=bmt,treat.model=tcell.f~platelet+age) 
+summary(fit)
+head(IC(fit))
+```
+
+## Examples: RMST and RMTL for survival and competing risks 
+
 Based on the phreg we can also compute  the 
 restricted mean survival time and years lost (via Kaplan-Meier estimates). The function does it 
 for all times at once and can be plotted as restricted mean survival or years lost at the different
@@ -296,6 +316,11 @@ time horizons
 
 
 ```{r}
+ data(bmt)
+ bmt$time <- bmt$time+runif(408)*0.001
+ bmt$event <- (bmt$cause!=0)*1
+ dfactor(bmt) <- tcell.f~tcell
+
  out1 <- phreg(Surv(time,cause!=0)~strata(tcell,platelet),data=bmt)
  
  rm1 <- resmean_phreg(out1, times=c(50))
@@ -317,24 +342,6 @@ based on the integrated Aalen-Johansen estimators for the different strata
 
 Computations are again done for all time horizons at once as illustrated in the plot. 
 
-## Examples: Cox model IPTW
-
-
-We can fit the Cox model with inverse probabilty of treatment weights based on 
-logistic regression. The treatment weights can be time-dependent and then mutiplicative
-weights are applied (see details and vignette). 
-
-```{r coxiptw}
-data(bmt)
-bmt$time <- bmt$time+runif(408)*0.001
-bmt$id <- seq_len(nrow(bmt))
-bmt$event <- (bmt$cause!=0)*1
-dfactor(bmt) <- tcell.f~tcell
-
-fit <- phreg_IPTW(Surv(time,event)~tcell.f+cluster(id),data=bmt,treat.model=tcell.f~platelet+age) 
-summary(fit)
-head(IC(fit))
-```
 
 ## Examples: Competing risks regression, Binomial Regression
 
@@ -571,6 +578,24 @@ summary(dd)
 dd <- WA_recurrent(Event(entry,time,status)~treatment+cluster(id),hfactioncpx12,time=2,
 		   death.code=2,trans=.333)
 summary(dd,type="log")
+```
+
+## Examples: Aalen-Johansen for non-markov situation: State-occupation and expected-stay   
+
+We estimate state occupation probabilies and length of expected stay using the Aalen-Johansen 
+estimator with robust standard errors. The standard errors thus hold both for the markov or
+non-markov case
+
+
+```{r}
+d <- simulate_illness_death(300, csize = 2, seed = 1)
+head(d, 8)
+
+fit <- aalen_johansen(Event(tstart, tstop, status) ~ trans(from, to) + cluster(cluster),
+                      data = d, times = c(5, 10, 20))
+fit
+
+summary(fit)
 ```
 
 
