@@ -1,10 +1,16 @@
 ---
 title: "Aalen-Johansen estimation with robust variance for multistate models"
-author: "mets"
+author: Klaus Holst & Thomas Scheike
 date: "2026-12-23"
 output:
   rmarkdown::html_vignette:
-    toc: true
+    fig_caption: no
+  pdf_document:
+    latex_engine: xelatex
+header-includes: 
+  - \usepackage{tikz}
+  - \usepackage{adjustbox}
+  - \usetikzlibrary{positioning, arrows.meta,calc}
 vignette: >
   %\VignetteIndexEntry{Aalen-Johansen estimation with robust variance for multistate models}
   %\VignetteEngine{knitr::rmarkdown}
