@@ -456,7 +456,7 @@ as well as an exponential censoring model. Dependence between transitions can be
 
 \end{tikzpicture}
 
-We pass the cumulative hazards for each transition to `simMultistate`
+We pass the cumulative hazards for each transition to `sim_illnessdeath`
 to simulate data from the model, then re-estimate the parameters on the simulated
 data to validate the procedure.
 
@@ -471,7 +471,7 @@ data to validate the procedure.
  dr2 <- scalecumhaz(dr,1.5)
  cens <- rbind(c(0,0),c(2000,0.5),c(5110,3))
 
- iddata <- sim_multistate(nsim,base1,base1,dr,dr2,cens=cens)
+ iddata <- sim_illnessdeath(nsim,base1,base1,dr,dr2,cens=cens)
  dlist(iddata,.~id|id<3,n=0)
   
  ### estimating rates from simulated data  

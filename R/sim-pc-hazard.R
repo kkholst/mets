@@ -1234,7 +1234,7 @@ kumarsimRCT <- function (n,rho1=0.71,rho2=0.40,rate = c(6.11,24.2),
 ##' @author Thomas Scheike
 ##' @keywords survival simulation
 ##' @export
-sim_multistateII <- function(cumhaz,death.cumhaz,death.cumhaz2,n=NULL,
+sim_illnessdeathII <- function(cumhaz,death.cumhaz,death.cumhaz2,n=NULL,
 		    rr=NULL,rd=NULL,rd2=NULL,gamma23=0,gamma24=0,early2=10000,
 		    gap.time=FALSE,max.recurrent=100,cens=NULL,rrc=NULL,extend=TRUE,...)
 {# {{{
@@ -1337,7 +1337,7 @@ sim_multistateII <- function(cumhaz,death.cumhaz,death.cumhaz2,n=NULL,
 ##' dr2 <- scalecumhaz(dr,1.5)
 ##' cens <- rbind(c(0,0),c(2000,0.5),c(5110,3))
 ##'
-##' iddata <- sim_multistate(100,base1,base1,dr,dr2,cens=cens)
+##' iddata <- sim_illnessdeath(100,base1,base1,dr,dr2,cens=cens)
 ##' dlist(iddata,.~id|id<3,n=0)
 ##'  
 ##' ### estimating rates from simulated data  
@@ -1360,7 +1360,7 @@ sim_multistateII <- function(cumhaz,death.cumhaz,death.cumhaz2,n=NULL,
 ##' lines(base1,lwd=2)
 ##'  
 ##' @export
-sim_multistate <- function(n,cumhaz,cumhaz2,death.cumhaz,death.cumhaz2,
+sim_illnessdeath <- function(n,cumhaz,cumhaz2,death.cumhaz,death.cumhaz2,
 		    rr12=NULL,rr21=NULL,rd13=NULL,rd23=NULL,rrc=NULL,
 		    gap.time=FALSE,max.recurrent=100,
 		    dependence=0,var.z=0.5,cor.mat=NULL,cens=NULL,extend=TRUE,...) 
