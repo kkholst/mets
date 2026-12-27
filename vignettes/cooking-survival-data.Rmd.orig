@@ -8,9 +8,6 @@ output:
     toc: true
   pdf_document:
     latex_engine: xelatex
-header-includes: 
-  - \usepackage{tikz}
-  - \usetikzlibrary{positioning, arrows.meta,calc}
 vignette: >
   %\VignetteIndexEntry{Cooking Survival Data: 5-Minute Recipes}
   %\VignetteEngine{knitr::rmarkdown}
@@ -18,7 +15,7 @@ vignette: >
 ---
 
 
-```{r, include = FALSE}
+```{r setup, include = FALSE}
 knitr::opts_chunk$set(
   collapse = TRUE,
   ##dev="png", 
@@ -46,27 +43,39 @@ data that follows closely the baseline estimated from the data using semi- or
 nonparametric models. This makes it straightforward to capture important aspects of the
 data. We later return to extended Weibull baseline hazard models.
 
-Different survival models can be cooked, and we here give recipes for
-hazard and cumulative incidence based simulations. More recipes are
-given in vignette about recurrent events. 
+Different survival models can be cooked, and the recipes are organised in three
+parts. More recipes for recurrent events are given in the recurrent events
+vignette.
 
-  - hazard based. 
-    - Cox Regression  models.
-       - piecewise constant baselines 
-       - parametric Weibull models
-  - cumulative incidence. 
-    - Regression models with cloglog or logistic link. 
-  - recurrent events (see recurrent events vignette).
-    - Regression models with exp link, for rates or Ghosh-Lin type.
+  - [Hazard based simulation](#hazard-based-simulation): specify the hazards and
+    draw the event times from them.
+    - Cox regression models with piecewise linear baselines
+    - delayed entry
+    - parametric Weibull models
+    - multistate models
+  - [Cumulative incidence based simulation](#cumulative-incidence): specify the
+    cumulative incidence functions directly, for competing risks.
+    - regression models with cloglog or logistic link
+    - delayed entry
+  - [Recurrent events](#recurrent-events): hazard based models with frailty, and
+    constructions that give marginal models of a specified form.
+    - frailty models for the rates
+    - two-stage models with Cox or Ghosh-Lin marginals
 
 
-```{r}
+```{r load-mets}
  library(mets)
  options(warn=-1)
  set.seed(10) # to control output in simulations
 ```
 
-# Hazard based, Cox models  
+# Hazard based simulation
+
+In this part the model is specified through hazards: Cox models, possibly with
+delayed entry, parametric Weibull models, and multistate models built from one
+hazard for each transition.
+
+## Cox models
 
 
 Given a survival time $T$ with cumulative hazard $\Lambda(t)=\int_0^t \lambda(s) ds$, it
@@ -101,7 +110,7 @@ by simply connecting the jump points with straight lines.
 The engine is to simulate data with a given linear cumulative hazard. First generating survival data based on
 the cumulative hazard `cumhaz`:
 
-```{r}
+```{r cox-pch}
  nsim <- 1000
  chaz <-  c(0,1,1.5,2,2.1)
  breaks <- c(0,10,   20,  30,   40)
@@ -116,7 +125,7 @@ the cumulative hazard `cumhaz`:
 
 Now we fit a simple Cox model
 
-```{r}
+```{r cox-phreg}
 #| fig.alt: >
 #|   Cumulative hazard: simulated vs fitted Cox model.
  library(mets)
@@ -149,7 +158,7 @@ Multiple Cox models for cause-specific hazards can be combined. Below we draw th
 covariates manually; alternatively, `sim_phregs` draws covariates directly from
 the data.
 
-```{r}
+```{r cox-competing-risks}
 #| fig.alt: >
 #|   Cumulative hazard: competing risks Cox models, two causes.
  data(bmt); 
@@ -177,7 +186,7 @@ the data.
 
 We now consider a fully nonparametric model with stratified baselines.
 
-```{r}
+```{r cox-strata}
 #| fig.alt: >
 #|   Cumulative hazard: stratified nonparametric model.
  data(sTRACE)
@@ -199,7 +208,7 @@ We now fit cause-specific hazard models with three causes (treating censoring as
 and generate competing risks data with hazards taken from the fitted Cox models.
 The following example includes stratified baselines for some of the models:
 
-```{r,stratified}
+```{r cox-competing-risks-strata}
 #| fig.alt: >
 #|   Cumulative hazard: stratified competing risks models.
  ## competing risks with phreg 
@@ -240,7 +249,7 @@ The following example includes stratified baselines for some of the models:
 
 One further example, again fully nonparametric:
 
-```{r}
+```{r cox-strata-interaction}
 #| fig.alt: >
 #|   Cumulative hazard: fully nonparametric competing risks.
  library(mets)
@@ -274,7 +283,7 @@ One further example, again fully nonparametric:
 | `sim_phregs`  | List of cause-specific `phreg` models; draws covariates automatically |
 
 
-# Delayed entry
+## Delayed entry
 
 If $T$ given $X$ have hazard  on Cox form 
 $$
@@ -297,7 +306,7 @@ $$
 We here illustrate how to simulate from a competing risks model based on 
 Cox hazards. 
 
-```{r sim-phregs, label="entry-stratified"}
+```{r entry-stratified}
 #| fig.alt: >
 #|   Cumulative hazard: delayed entry competing risks.
 data(bmt)
@@ -329,7 +338,7 @@ plot(cox1); plot(scox1, add = TRUE, col = 2)
 plot(cox2); plot(scox2, add = TRUE, col = 2)
 ```
 
-# Parametric hazard models
+## Parametric hazard models
 While the semi‑parametric Cox model provides substantial flexibility for
 simulating survival data, there are situations where a fully parametric
 simulation model is convenient or preferable. Here we consider a Weibull model
@@ -394,132 +403,398 @@ phreg_weibull(Surv(time,status) ~ chf + age, ~chf, data=newd)
 ```
 
 All these steps are wrapped in the `simulate` method:
-```{r}
+```{r weibull-simulate}
 # simulate(coxw, n = 5, cens.model = NULL, data=newd, var.names = c("time", "status"))
 simulate(coxw, nsim = 5)
 ```
 
 
-# Multistate models: The Illness Death model 
+## Multistate models
 
-Using hazard-based simulation with delayed entry we can simulate data
-from the general illness-death model. The cumulative hazards for each transition
-must be specified.
+Hazard-based simulation with delayed entry also covers multistate models: when
+a subject enters a state at time $s$, the next transition is drawn from the
+competing cause-specific hazards out of that state, conditional on having
+survived in it to time $s$. We start with the illness-death model and then turn
+to the general case.
 
-We specify
+### The illness-death model
 
- - $\Lambda_{12}(t)$ the cumulative hazard for $1 \rightarrow 2$ transitions
- - $\Lambda_{21}(t)$ the cumulative hazard for $2 \rightarrow 1$ transitions
- - $\Lambda_{13}(t)$ the cumulative hazard for $1 \rightarrow 3$ transitions
- - $\Lambda_{23}(t)$ the cumulative hazard for $2 \rightarrow 3$ transitions
+The cumulative hazards of the four transitions must be specified:
 
-Transitions are then generated using these hazards. Covariate effects can be included
-via proportional hazards models by supplying hazard ratios for all components,
-as well as an exponential censoring model. Dependence between transitions can be introduced via:
+ - $\Lambda_{12}(t)$ for $1 \rightarrow 2$
+ - $\Lambda_{21}(t)$ for $2 \rightarrow 1$
+ - $\Lambda_{13}(t)$ for $1 \rightarrow 3$
+ - $\Lambda_{23}(t)$ for $2 \rightarrow 3$
 
- - `dependence=0`: independence
- - `dependence=1`: all hazards share a common gamma-distributed frailty (variance `var.z`)
-
-
-\begin{tikzpicture}[
-    >=Stealth,
-    node distance=4cm,
-    state/.style={
-        rectangle,
-        draw=black,
-        thick,
-        minimum width=3cm,
-        minimum height=1cm,
-        align=center
-    }
-]
-
-  % Top states
-  \node[state] (H) {Healthy \\ (1)};
-  \node[state] (I) [right=of H] {Ill \\ (2)};
-
-  % Dead centered below
-  \node[state] (D) at ($(H)!0.5!(I) + (0,-3)$) {Dead \\ (3)};
-
-  % Two straight arrows between Healthy and Ill
-  \draw[->, thick] 
-    ($(H.east)+(0,0.15)$) -- ($(I.west)+(0,0.15)$)
-    node[midway, above] {$\lambda_{12}$};
-
-  \draw[->, thick] 
-    ($(I.west)+(0,-0.15)$) -- ($(H.east)+(0,-0.15)$)
-    node[midway, below] {$\lambda_{21}$};
-
-  % Death transitions
-  \draw[->, thick] (H) -- node[left] {$\lambda_{13}$} (D);
-  \draw[->, thick] (I) -- node[right] {$\lambda_{23}$} (D);
-
-\end{tikzpicture}
-
-We pass the cumulative hazards for each transition to `sim_illnessdeath`
-to simulate data from the model, then re-estimate the parameters on the simulated
-data to validate the procedure.
-
-
-```{r}
+```{r illness-death-diagram, echo=FALSE, fig.width=6, fig.height=3}
 #| fig.alt: >
-#|   Multistate model: estimated vs true transition rates.
+#|   Illness-death model: healthy and ill with arrows both ways, both to dead.
+par(mar=c(0,0,0,0))
+plot(0, 0, type="n", xlim=c(0,10), ylim=c(0,5), axes=FALSE, xlab="", ylab="")
+box_at <- function(x, y, label) { rect(x-1.3, y-0.5, x+1.3, y+0.5, lwd=2); text(x, y, label) }
+box_at(2, 4, "Healthy (1)"); box_at(8, 4, "Ill (2)"); box_at(5, 1, "Dead (3)")
+arr <- function(x0, y0, x1, y1) arrows(x0, y0, x1, y1, length=0.1, lwd=2)
+arr(3.4, 4.15, 6.6, 4.15); arr(6.6, 3.85, 3.4, 3.85)
+arr(2.4, 3.4, 4.2, 1.6);   arr(7.6, 3.4, 5.8, 1.6)
+text(5, 4.5, expression(lambda[12])); text(5, 3.5, expression(lambda[21]))
+text(2.8, 2.3, expression(lambda[13])); text(7.2, 2.3, expression(lambda[23]))
+```
+
+`sim_illnessdeath` takes the cumulative hazards in the order
+$1\rightarrow2$, $2\rightarrow1$, $1\rightarrow3$, $2\rightarrow3$. Covariate
+effects can be added as relative risks, censoring can be given as a cumulative
+hazard, and `dependence=1` lets the hazards share a gamma distributed frailty
+with variance `var.z`. We simulate and then re-estimate the hazards.
+
+```{r illness-death}
+#| fig.alt: >
+#|   Illness-death model: estimated vs true cumulative transition rates.
+ set.seed(10)
  data(CPH_HPN_CRBSI)
  dr <- CPH_HPN_CRBSI$terminal
  base1 <- CPH_HPN_CRBSI$crbsi 
- base4 <- CPH_HPN_CRBSI$mechanical
  dr2 <- scalecumhaz(dr,1.5)
  cens <- rbind(c(0,0),c(2000,0.5),c(5110,3))
 
- iddata <- sim_illnessdeath(nsim,base1,base1,dr,dr2,cens=cens)
+ iddata <- sim_illnessdeath(1000,base1,base1,dr,dr2,cens=cens)
  dlist(iddata,.~id|id<3,n=0)
   
  ### estimating rates from simulated data  
  c0 <- phreg(Surv(start,stop,status==0)~+1,iddata)
  c3 <- phreg(Surv(start,stop,status==3)~+strata(from),iddata)
- c1 <- phreg(Surv(start,stop,status==1)~+1,subset(iddata,from==2))
- c2 <- phreg(Surv(start,stop,status==2)~+1,subset(iddata,from==1))
+ c12 <- phreg(Surv(start,stop,status==2)~+1,subset(iddata,from==1))
+ c21 <- phreg(Surv(start,stop,status==1)~+1,subset(iddata,from==2))
  ###
  par(mfrow=c(2,2))
- plot(c0)
- lines(cens,col=2) 
- plot(c3,main="rates 1-> 3 , 2->3")
- lines(dr,col=1,lwd=2)
- lines(dr2,col=2,lwd=2)
- ###
- plot(c1,main="rate 1->2")
- lines(base1,lwd=2)
- ###
- plot(c2,main="rate 2->1")
- lines(base1,lwd=2)
-
+ plot(c0,main="censoring"); lines(cens,col=2) 
+ plot(c3,main="rates 1->3 and 2->3"); lines(dr,lwd=2); lines(dr2,col=2,lwd=2)
+ plot(c12,main="rate 1->2"); lines(base1,col=2,lwd=2)
+ plot(c21,main="rate 2->1"); lines(base1,col=2,lwd=2)
 ```
 
-A more general example with a general multistate model based on cumulative hazards
+### General multistate models
 
-```{r}
-data(CPH_HPN_CRBSI)
-dr    <- CPH_HPN_CRBSI$terminal
-base1 <- CPH_HPN_CRBSI$crbsi
+`sim_msm` simulates any multistate model. It needs
 
-tmat1 <- rbind(c(0,1,1,1),
+ - `tmat`: a $K \times K$ matrix with `tmat[i,j]=1` if the transition
+   $i \rightarrow j$ is possible. States with only zeros in their row are
+   absorbing.
+ - `cumhaz`: a list with one cumulative hazard for each possible transition,
+   named `"i->j"`. `trans_names(tmat)` gives the names.
+
+The hazard of transition $i \rightarrow j$ for a subject is
+$$
+  z \cdot r_{ij} \cdot h(s) \cdot d\Lambda_{ij}(t),
+$$
+where $r_{ij}$ is a subject specific relative risk (`rr`), $h(s)$ an optional
+effect of the time $s$ the state was entered (`rr.fun`), and $z$ an optional
+shared gamma frailty (`var.z`). The time scale $t$ is time since start, or time
+since entering the state with `gap.time=TRUE`. The output has one row per
+sojourn, with `status=0` and `to` equal to `from` when the sojourn is censored.
+
+As a check of the simulations we refit the models on the simulated data and
+compare with what we put in. There is one model for each transition
+$i \rightarrow j$: it uses the sojourns in state $i$ (`from==i`) and counts a move
+to $j$ (`status==1 & to==j`) as the event.
+
+### A reversible model with two causes of death
+
+States are healthy (1), ill (2), death from cause A (3) and death from cause B
+(4). The recovery rate and the split of death into two causes are made up.
+
+```{r msm-reversible}
+#| fig.alt: >
+#|   General multistate model: re-estimated and true cumulative hazards.
+ set.seed(20)
+ tmat <- rbind(c(0,1,1,1),
                c(1,0,1,1),
                c(0,0,0,0),
                c(0,0,0,0))
-## recovery hazard and split of death into two causes are made up
-haz1 <- list("1->2"=base1,
+ haz <- list("1->2"=base1,
              "1->3"=scalecumhaz(dr,0.7), "1->4"=scalecumhaz(dr,0.3),
-             "2->1"=rbind(c(0,0),c(5110,0.02*5110)),
+             "2->1"=rbind(c(0,0),c(5110,0.005*5110)),
              "2->3"=scalecumhaz(dr,0.6), "2->4"=scalecumhaz(dr,0.9))
+ trans_names(tmat)
 
-## a data set of realistic size with censoring, and its estimate
-cens <- rbind(c(0,0),c(2000,0.5),c(5110,3))
-d1 <- sim_msm(1000,haz1,tmat1,cens=cens)
-dtable(d1,~from+to)
-fit1 <- aalen_johansen(Event(start,stop,status)~trans(from,to)+cluster(id),
-        data=d1, times=c(1000,4000))
-summary(fit1)
+ d <- sim_msm(5000, haz, tmat, cens=cens)
+ dtable(d, ~from+to)
+
+ fits <- list(
+   "1->2"=phreg(Surv(start,stop,status==1 & to==2)~+1, subset(d,from==1)),
+   "1->3"=phreg(Surv(start,stop,status==1 & to==3)~+1, subset(d,from==1)),
+   "1->4"=phreg(Surv(start,stop,status==1 & to==4)~+1, subset(d,from==1)),
+   "2->1"=phreg(Surv(start,stop,status==1 & to==1)~+1, subset(d,from==2)),
+   "2->3"=phreg(Surv(start,stop,status==1 & to==3)~+1, subset(d,from==2)),
+   "2->4"=phreg(Surv(start,stop,status==1 & to==4)~+1, subset(d,from==2)))
+ par(mfrow=c(2,3))
+ for (k in names(fits)) { plot(fits[[k]], main=k); lines(haz[[k]], col=2, lwd=2) }
 ```
+
+For a Markov model without covariates the state occupation probabilities can
+also be computed directly from the hazards with `true_pstate`, and the expected
+time spent in each state with `true_stay`. We compare with the Aalen-Johansen
+estimate from the simulated data:
+
+```{r msm-truth}
+ times <- c(1000,3000)
+ aj <- aalen_johansen(Event(start,stop,status)~trans(from,to)+cluster(id),
+                      data=d, times=times)
+ pstate_at(aj,times)$est
+ true_pstate(haz,tmat,times)
+ true_stay(haz,tmat,times)
+```
+
+### Covariates and frailty
+
+Relative risks are given as a matrix with one column per transition that has an
+effect. Here `z1` changes the rate of falling ill and `z2` the rates of death
+cause A.
+
+```{r msm-covariates}
+ set.seed(30)
+ n <- 20000
+ x <- data.frame(id=1:n, z1=rbinom(n,1,0.5), z2=rnorm(n))
+ rr <- cbind("1->2"=exp(0.5*x$z1), "1->3"=exp(0.3*x$z2), "2->3"=exp(0.3*x$z2))
+
+ d <- sim_msm(n, haz, tmat, rr=rr, cens=cens)
+ ## add the covariates to each row; id is 1:n, in the same order as x
+ d$z1 <- x$z1[d$id]
+ d$z2 <- x$z2[d$id]
+ ## refit as a check, also for 2->4 which has no covariate effects
+ fits <- list(
+   "1->2"=phreg(Surv(start,stop,status==1 & to==2)~z1+z2, subset(d,from==1)),
+   "1->3"=phreg(Surv(start,stop,status==1 & to==3)~z1+z2, subset(d,from==1)),
+   "2->3"=phreg(Surv(start,stop,status==1 & to==3)~z1+z2, subset(d,from==2)),
+   "2->4"=phreg(Surv(start,stop,status==1 & to==4)~z1+z2, subset(d,from==2)))
+ ## true values: z1 is 0.5 for 1->2, z2 is 0.3 for 1->3 and 2->3, else 0
+ round(sapply(fits, coef), 3)
+
+ ## the same data with a shared gamma frailty of variance 2 (more subjects)
+ n <- 50000
+ x <- data.frame(id=1:n, z1=rbinom(n,1,0.5), z2=rnorm(n))
+ rr <- cbind("1->2"=exp(0.5*x$z1), "1->3"=exp(0.3*x$z2), "2->3"=exp(0.3*x$z2))
+ dz <- sim_msm(n, haz, tmat, rr=rr, var.z=2, cens=cens)
+ dz$z1 <- x$z1[dz$id]
+ dz$z2 <- x$z2[dz$id]
+ fitz <- list(
+   "1->2"=phreg(Surv(start,stop,status==1 & to==2)~z1+z2, subset(dz,from==1)),
+   "1->3"=phreg(Surv(start,stop,status==1 & to==3)~z1+z2, subset(dz,from==1)),
+   "2->3"=phreg(Surv(start,stop,status==1 & to==3)~z1+z2, subset(dz,from==2)),
+   "2->4"=phreg(Surv(start,stop,status==1 & to==4)~z1+z2, subset(dz,from==2)))
+ round(sapply(fitz, coef), 3)
+```
+
+Ignoring the frailty gives a misspecified model: the true effects are pulled
+towards zero, and small effects show up on transitions that have none.
+
+### Stratified baselines
+
+Relative risks give proportional hazards. When groups have baselines of
+different shape, give `cumhaz[["i->j"]]` as a *list* with one cumulative hazard
+per stratum, and tell `sim_msm` the stratum of each subject with `strata`: a
+matrix with one column per stratified transition, named `"i->j"`, and strata
+coded $0,1,\ldots$ (position 1, 2, $\ldots$ in the list).
+
+Here two centres differ in the death rates from cause A. In centre 1 the hazard
+is constant, while in centre 0 it is high early on.
+
+```{r msm-strata}
+#| fig.alt: >
+#|   Stratified baselines: true and re-estimated cumulative hazards by centre.
+ set.seed(35)
+ n <- 20000
+ center <- rbinom(n,1,0.5)
+ flat <- rbind(c(0,0),c(5110,1.5))
+ hazs <- haz
+ hazs[["1->3"]] <- list(haz[["1->3"]], flat)    ## centre 0, centre 1
+ hazs[["2->3"]] <- list(haz[["2->3"]], flat)
+ st <- cbind("1->3"=center, "2->3"=center)
+
+ d <- sim_msm(n, hazs, tmat, strata=st, cens=cens)
+ d$center <- center[d$id]
+
+ ## refit with strata(center) and compare with the two input baselines
+ fits <- list(
+   "1->3"=phreg(Surv(start,stop,status==1 & to==3)~strata(center), subset(d,from==1)),
+   "2->3"=phreg(Surv(start,stop,status==1 & to==3)~strata(center), subset(d,from==2)))
+ par(mfrow=c(1,2))
+ for (k in c("1->3","2->3")) {
+   plot(fits[[k]], main=k)
+   lines(hazs[[k]][[1]], col=3, lwd=2)
+   lines(hazs[[k]][[2]], col=4, lwd=2)
+ }
+```
+
+The state occupation probabilities in each centre agree with those computed from
+that centre's hazards:
+
+```{r msm-strata-truth}
+ times <- c(1000,3000)
+ for (g in 0:1) {
+   hazg <- hazs
+   hazg[["1->3"]] <- hazs[["1->3"]][[g+1]]
+   hazg[["2->3"]] <- hazs[["2->3"]][[g+1]]
+   aj <- aalen_johansen(Event(start,stop,status)~trans(from,to)+cluster(id),
+                        data=d[d$center==g,], times=times)
+   cat("centre", g, ": estimated and true\n")
+   print(pstate_at(aj,times)$est)
+   print(true_pstate(hazg,tmat,times))
+ }
+```
+
+Strata can be combined with `rr`. With `sim_msm_phreg` no `strata` argument is
+needed: `strata()` terms in the `phreg` models pick the baseline from the
+covariates.
+
+### Clock reset and history dependence
+
+With `gap.time=TRUE` the hazards are functions of the time since the current
+state was entered. `rr.fun` lets the risk depend on when that was: here the
+rate of death cause B from the ill state is higher for those who fell ill
+before day 500. Both must be reflected in the refitted model, through the time
+scale `stop-start` and the covariate `early`.
+
+```{r msm-gap}
+ set.seed(40)
+ early <- function(id, from, to, time)
+   if (from==2 && to==4) exp(0.5*(time<500)) else 1
+
+ d <- sim_msm(20000, haz, tmat, gap.time=TRUE, rr.fun=early, cens=cens)
+ d$early <- 1*(d$start<500)
+ fit <- list(
+   "2->3"=phreg(Surv(stop-start,status==1 & to==3)~early, subset(d,from==2)),
+   "2->4"=phreg(Surv(stop-start,status==1 & to==4)~early, subset(d,from==2)))
+ ## true value 0.5 for 2->4 and 0 for 2->3
+ rbind("2->3"=coef(fit[["2->3"]]), "2->4"=coef(fit[["2->4"]]))
+```
+
+### Simulating from Cox models fitted to data
+
+`sim_msm_phreg` takes one `phreg` model for each transition. Covariates are
+drawn as whole rows from `data`, and each transition gets the baseline and
+relative risk of its model. As an example we use the HF-ACTION data as a
+multistate model for repeated hospitalisations with death: states 1, 2, 3 and 4
+mean that the patient has had 0, 1, 2 and 3 or more hospitalisations, and state
+5 is death. The possible transitions are $1\rightarrow2\rightarrow3\rightarrow4$,
+and from each of the states 1 to 4 to death.
+
+`count_history` counts the earlier hospitalisations on each row, which gives the
+`from` state directly. State 4 can only be left by death, so its rows are
+collected into one for each patient.
+
+```{r msm-hfaction-data}
+ data(hfactioncpx12)
+ hf <- count_history(hfactioncpx12, status="status", id="id", types=1)
+ hf$from <- pmin(hf$Count1,3)+1
+ hf <- hf[order(hf$id,hf$time), ]
+
+ ## one row per patient in state 4: from first entry to last time
+ key <- paste(hf$id,hf$from)
+ entry4 <- hf$entry[hf$from==4 & !duplicated(key)]
+ keep <- hf$from<4 | !duplicated(key, fromLast=TRUE)
+ hf <- hf[keep, ]
+ hf$entry[hf$from==4] <- entry4
+
+ ## hospitalisation moves one state up (not from state 4), death goes to state 5
+ up <- hf$status==1 & hf$from<4
+ dead <- hf$status==2
+ msm <- data.frame(id=hf$id, start=hf$entry, stop=hf$time, from=hf$from,
+                   to=ifelse(dead, 5, hf$from+up), status=1*(up | dead),
+                   treatment=hf$treatment)
+ dtable(msm, ~from+to)
+```
+
+We fit a Cox model for each transition, and one for the censoring times, and
+then simulate new patients:
+
+```{r msm-hfaction-sim}
+ set.seed(50)
+ tmat5 <- matrix(0,5,5)
+ tmat5[cbind(1:3,2:4)] <- 1   ## hospitalisations
+ tmat5[1:4,5] <- 1            ## death
+ coxs <- list(
+   "1->2"=phreg(Surv(start,stop,status==1 & to==2)~treatment, subset(msm,from==1)),
+   "2->3"=phreg(Surv(start,stop,status==1 & to==3)~treatment, subset(msm,from==2)),
+   "3->4"=phreg(Surv(start,stop,status==1 & to==4)~treatment, subset(msm,from==3)),
+   "1->5"=phreg(Surv(start,stop,status==1 & to==5)~treatment, subset(msm,from==1)),
+   "2->5"=phreg(Surv(start,stop,status==1 & to==5)~treatment, subset(msm,from==2)),
+   "3->5"=phreg(Surv(start,stop,status==1 & to==5)~treatment, subset(msm,from==3)),
+   "4->5"=phreg(Surv(start,stop,status==1 & to==5)~treatment, subset(msm,from==4)))
+
+ one <- msm[!duplicated(msm$id, fromLast=TRUE), ]
+ one$cens <- 1*(one$status==0)
+ cmod <- phreg(Event(stop,cens)~treatment, data=one)
+
+ base <- data.frame(treatment=one$treatment)
+ sim <- sim_msm_phreg(coxs, 20000, tmat5, data=base, cens=cmod)
+ head(sim)
+```
+
+Refitting on the simulated data should give back the coefficients, the
+baselines and the state occupation probabilities:
+
+```{r msm-hfaction-refit}
+#| fig.alt: >
+#|   HF-ACTION: cumulative hazards from the data and from simulated data.
+ refit <- list(
+   "1->2"=phreg(Surv(start,stop,status==1 & to==2)~treatment, subset(sim,from==1)),
+   "2->3"=phreg(Surv(start,stop,status==1 & to==3)~treatment, subset(sim,from==2)),
+   "3->4"=phreg(Surv(start,stop,status==1 & to==4)~treatment, subset(sim,from==3)),
+   "1->5"=phreg(Surv(start,stop,status==1 & to==5)~treatment, subset(sim,from==1)),
+   "2->5"=phreg(Surv(start,stop,status==1 & to==5)~treatment, subset(sim,from==2)),
+   "3->5"=phreg(Surv(start,stop,status==1 & to==5)~treatment, subset(sim,from==3)),
+   "4->5"=phreg(Surv(start,stop,status==1 & to==5)~treatment, subset(sim,from==4)))
+ round(cbind(data=sapply(coxs,coef), simulated=sapply(refit,coef)), 3)
+
+ par(mfrow=c(2,4))
+ for (k in names(coxs)) {
+   plot(refit[[k]], main=k, col=2)
+   plot(coxs[[k]], add=TRUE, col=1)
+ }
+
+ times <- c(1,2,3)
+ aj <- function(d) pstate_at(aalen_johansen(
+         Event(start,stop,status)~trans(from,to)+cluster(id), data=d,
+         times=times), times)$est
+ aj(msm)
+ aj(sim)
+```
+
+In the figure the data are black and the simulated data red.
+For $4\rightarrow5$ the two curves can be shifted: only a few patients are in
+state 4 early on, so the hazard is poorly determined there. Compare the
+increments rather than the levels. Transitions with few events, such as the
+deaths from state 3, also give coefficients that vary more between simulations.
+
+### What if everybody had the same treatment?
+
+Covariates can also be fixed with `Z`, using the names in the data. The
+remaining covariates are drawn from `data`. Here we compare all patients on
+usual care (`"0"`) with all patients on exercise training (`"1"`), without
+censoring, and summarise with `state_at`:
+
+```{r msm-hfaction-whatif}
+ set.seed(60)
+ usual <- sim_msm_phreg(coxs, 20000, tmat5, Z=data.frame(treatment="0"))
+ train <- sim_msm_phreg(coxs, 20000, tmat5, Z=data.frame(treatment="1"))
+ times <- c(1,2,3)
+ state_at(usual, times, 5)
+ state_at(train, times, 5)
+```
+
+The difference has a causal interpretation only under the usual assumptions, and
+`state_at` needs data simulated without censoring.
+
+**Summary of multistate functions**
+
+| Function           | Purpose                                                   |
+|--------------------|-----------------------------------------------------------|
+| `sim_illnessdeath` | Illness-death model from four cumulative hazards          |
+| `sim_msm`          | General multistate model from cumulative hazards          |
+| `sim_msm_phreg`    | General multistate model from one `phreg` model per transition |
+| `trans_names`      | Names of the transitions of a transition matrix           |
+| `true_pstate`, `true_stay` | True state probabilities and time in state (Markov, no covariates) |
+| `state_at`         | State proportions in uncensored simulated data            |
 
 
 # Cumulative incidence 
@@ -553,7 +828,7 @@ A couple of details worth noting:
     generate dependence in the timing.
 
 
-## Cumulative incidence I
+## Logistic and cloglog link models
 
 Here we simulate two causes of death with two binary covariates using a logistic link
 \begin{align*}
@@ -590,11 +865,11 @@ The function `sim_cifs` takes the output from `cifregFG` or `cifreg` and simulat
 baselines and covariate effects stored in those objects.
 
 
-```{r}
+```{r cif-simul-cifs}
 #| fig.alt: >
 #|   Cumulative incidence: logistic and cloglog link models.
 library(mets)
-nsim <- 400
+nsim <- 5000
 rho1 <- 0.4; rho2 <- 2
 beta <- c(0.3,-0.3,-0.3,0.3)
 
@@ -616,7 +891,7 @@ lines(attr(dats,"Lam1"))
 
 We can also use the parameters based on fitted models 
 
-```{r}
+```{r cif-logistic}
 #| fig.alt: >
 #|   Cumulative incidence: fitted model vs simulated data.
  data(bmt)
@@ -642,7 +917,7 @@ We can also use the parameters based on fitted models
 ```
 
 
-## CIF Delayed entry
+## Delayed entry for cumulative incidence
 
 Now assume that given covariates $F_1(t;X) = P(T < t, \epsilon=1|X)$ and  $F_2(t;X) = P(T < t, \epsilon=2|X)$ are two 
 cumulative incidence functions that satisfies the needed constraints. We wish to generate data that follows these two
@@ -668,15 +943,15 @@ given event type the timing is unaffected by the truncation probability.
 
 For the cloglog link the Fine-Gray model the timing can be drawn as 
 \begin{align*}
- \Lambda_0^{-1}[ -\log(1-U ( F_j(\tau,X)-F_j(s,X)) - F_j(s,X) ] \exp(- X^T \beta)
+ \Lambda_0^{-1}\left[ -\log\{1- F_j(s,X) - U ( F_j(\tau,X)-F_j(s,X))\} \exp(- X^T \beta) \right]
 \end{align*}
 and for the logit-link as 
 \begin{align*}
- \Lambda_0^{-1}[ \exp(logit( U ( F_j(\tau,X)-F_j(s,X)) + F_j(s,X)))] \exp(- X^T \beta)
+ \Lambda_0^{-1}\left[ \exp\{\mbox{logit}( F_j(s,X) + U ( F_j(\tau,X)-F_j(s,X)))\} \exp(- X^T \beta) \right]
 \end{align*}
 
 
-```{r}
+```{r cif-cloglog-entry}
 #| fig.alt: >
 #|   Cumulative incidence: single cause with delayed entry.
  data(bmt)
@@ -698,12 +973,12 @@ and for the logit-link as
 Combining two causes drawn with restriction $F_1+\tilde F_2 \leq 1$, thus modifying $\tilde F_2= F_2 (1-F_1(\tau))$ where 
 $F_1$ and $F_2$ are the two input cumulative incidence models 
 
-```{r}
+```{r cif-cloglog-entry-check}
 #| fig.alt: >
 #|   Cumulative incidence: two causes with delayed entry.
  dd <- sim_cifs(list(cif1,cif2),nsim,data=bmt,entry=entry)
 
- ## logistic link; nonparametric Aalen-Johansen with delayed entry
+ ## cloglog link; nonparametric Aalen-Johansen with delayed entry
  scif1 <-  cif(Event(entry,time,cause)~strata(tcell,platelet),data=dd,cause=1)
  plot(scif1); 
  ###
@@ -716,7 +991,7 @@ The baselines for $F_1$ and $F_2$ are returned as attributes; note that $F_2$ is
 to satisfy the constraint $F_1 + F_2 \leq 1$ (remember that due to the restriction the $F_2$ model is modified).
 
 
-```{r}
+```{r cif-logistic-entry}
 #| fig.alt: >
 #|   Cumulative incidence: parametric baselines with delayed entry.
 rho1 <- 0.3; rho2 <- 4
@@ -748,33 +1023,63 @@ lines(timet,F1base,lwd=3)
 
 # Recurrent events
 
-See also recurrent events vignette
+Recurrent events, usually together with a terminal event, can be simulated in two
+ways. One can specify the rates given a shared frailty, which is hazard based
+simulation as above, but then the marginal rate has no simple form. Or one can
+construct the data so that the marginal rate of recurrent events follows a model
+of a given form. See also the recurrent events vignette.
 
- - `sim_recurrent_ts` simulates from the Two-Stage model where:
-    - Rate of the terminal event among survivors is on Cox form (`phreg`)
-    - Rate of recurrent events among survivors is on Cox form (`phreg`)
-    - Marginal rate of recurrent events follows a Ghosh-Lin model (`recreg`)
-    - Simulations are based on piecewise linear approximations on a grid
-    - Events can be dependent via a gamma-distributed frailty
-  - `sim_recurrentII`, `sim_recurrent`, `sim_recurrent_list`:
-    - Frailty gamma models where the rates of recurrent events and the terminal event are specified via
-       cumulative baselines and relative risk covariate effects, yielding a Cox model given the frailty and covariates
-    - `simRecurrentList` supports multiple recurrent event types and multiple causes of death
+ - `sim_recurrent`, `sim_recurrentII`, `sim_recurrent_list`: gamma frailty
+   models where the rates of the recurrent events and the terminal event are
+   given by cumulative baselines and relative risks, so that each is a Cox model
+   given the frailty and covariates. `sim_recurrent_list` allows several types of
+   recurrent events and several causes of death.
+ - `sim_recurrent_ts`: two-stage models, where
+    - the rate of the terminal event among survivors is on Cox form (`phreg`)
+    - the rate of recurrent events among survivors is on Cox form (`phreg`), or
+      the marginal rate of recurrent events follows a Ghosh-Lin model (`recreg`)
+    - events can be dependent via a gamma distributed frailty
+    - simulation is based on piecewise linear approximations on a grid
 
+## Hazard based: frailty models
 
-Two-stage models
+```{r rec-frailty}
+#| fig.alt: >
+#|   Recurrent events: frailty model simulations.
+ data(CPH_HPN_CRBSI)
+ dr <- CPH_HPN_CRBSI$terminal
+ base1 <- CPH_HPN_CRBSI$crbsi 
+ base4 <- CPH_HPN_CRBSI$mechanical
+
+ n <- 400
+ rr <- sim_recurrent(n,base1,death.cumhaz=dr)
+ ###
+ mets:::showfitsim(causes=1,rr,dr,base1,base1,which=1:2)
+
+ rr <- sim_recurrentII(n,base1,base4,death.cumhaz=dr)
+ dtable(rr,~death+status)
+ mets:::showfitsim(causes=2,rr,dr,base1,base4,which=1:2)
+
+ cumhaz <- list(base1,base1,base4)
+ drl <- list(dr,base4)
+ rr <- sim_recurrent_list(n,cumhaz,death.cumhaz=drl)
+ dtable(rr,~death+status)
+ mets:::showfitsimList(rr,cumhaz,drl) 
+```
+
+## Marginal models: two-stage constructions
 
 The following example fits Cox models for recurrent events and the terminal event on the `hfactioncpx12` dataset,
 then simulates data from the estimated two-stage model and re-estimates to verify recovery of the parameters.
 
-```{r}
+```{r rec-ts-fit}
 #| fig.alt: >
 #|   Recurrent events: two-stage Cox model.
 library(mets)
  data(hfactioncpx12)
  hf <- hfactioncpx12
  hf$x <- as.numeric(hf$treatment) 
- n <- 200
+ n <- 1000
 
  ##  to fit Cox  models 
  xr <- phreg(Surv(entry,time,status==1)~treatment+cluster(id),data=hf)
@@ -800,14 +1105,14 @@ library(mets)
 
 With our own covariates 
 
-```{r}
+```{r rec-ts-cox}
 #| fig.alt: >
 #|   Recurrent events: two-stage-II Cox model.
  X <- matrix(rbinom(2*n,1,0.5),n,2)
  beta1 <- c(0.3,-0.3)
  betad <- c(0.3,-0.3)
  r1 <- exp( X%*% beta1)
- rd <- exp( X%*% beta1)
+ rd <- exp( X%*% betad)
  simccO <- sim_recurrent_ts(xr,dr,n=n,r1=r1,rd=rd,cens=0.25)
  simccO$X1 <- X[simccO$id,1]
  simccO$X2 <- X[simccO$id,2]
@@ -829,7 +1134,7 @@ With our own covariates
 
 Now with Ghosh-Lin and Cox marginals:
 
-```{r}
+```{r rec-ts-ghosh-lin}
 #| fig.alt: >
 #|   Recurrent events: Ghosh-Lin and Cox model.
  recGL <- recreg(Event(entry,time,status)~treatment+cluster(id),hf,death.code=2)
@@ -856,7 +1161,7 @@ Now with Ghosh-Lin and Cox marginals:
 
 We can also fit and simulate from stratified models:
 
-```{r}
+```{r rec-ts-strata}
 #| fig.alt: >
 #|   Recurrent events: stratified two-stage model.
 data(hfactioncpx12)
@@ -885,7 +1190,7 @@ n <- 400
 rr <- sim_recurrent_ts(glr,dr,n=n,data=hf)
 rxr <- recreg(Event(entry,time,status)~strata(x)+age+cluster(id),data=rr,death.code=3)
 rdr <- phreg(Surv(entry,time,status==3)~x+strata(Z1)+age+cluster(id),data=rr)
-estimate(xr)
+estimate(glr)
 estimate(rxr)
 estimate(dr)
 estimate(rdr)
@@ -894,36 +1199,9 @@ plot(dr,add=TRUE,col=2); plot(rdr,add=TRUE,col=2)
 ```
 
 
-Frailty models (simulations based on the rates/intensities) 
-
-```{r}
-#| fig.alt: >
-#|   Recurrent events: frailty model simulations.
- data(CPH_HPN_CRBSI)
- dr <- CPH_HPN_CRBSI$terminal
- base1 <- CPH_HPN_CRBSI$crbsi 
- base4 <- CPH_HPN_CRBSI$mechanical
-
- n <- 400
- rr <- sim_recurrent(n,base1,death.cumhaz=dr)
- ###
- mets:::showfitsim(causes=1,rr,dr,base1,base1,which=1:2)
-
- rr <- sim_recurrentII(n,base1,base4,death.cumhaz=dr)
- dtable(rr,~death+status)
- mets:::showfitsim(causes=2,rr,dr,base1,base4,which=1:2)
-
- cumhaz <- list(base1,base1,base4)
- drl <- list(dr,base4)
- rr <- sim_recurrent_list(n,cumhaz,death.cumhaz=drl)
- dtable(rr,~death+status)
- mets:::showfitsimList(rr,cumhaz,drl) 
-```
-
-
 # SessionInfo
 
 
-```{r}
+```{r session-info}
 sessionInfo()
 ```

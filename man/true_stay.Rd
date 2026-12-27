@@ -4,12 +4,15 @@
 \alias{true_stay}
 \title{True expected time spent in each state}
 \usage{
-true_stay(cumhaz, tmat, times, start = 1, ngrid = 20000)
+true_stay(cumhaz, tmat, times, start = 1, ngrid = 20000, extend = TRUE)
 }
 \arguments{
-\item{cumhaz}{Named list of cumulative hazards, one for each possible
-transition, with names "i->j" (see \code{\link{trans_names}}). Each is a
-two column matrix or data.frame: time and cumulative hazard.}
+\item{cumhaz}{Either a named list of cumulative hazards, one for each
+possible transition, with names "i->j" (see \code{\link{trans_names}}),
+each a two column matrix or data.frame: time and cumulative hazard. Or a
+\code{phreg} object stratified on transition, with strata "i->j" or the
+numbers 1,...,p in the order of \code{\link{trans_names}}. Its baseline
+hazards are used; give covariate effects through \code{rr}.}
 
 \item{tmat}{K x K matrix with tmat[i,j]=1 if the transition i -> j is
 possible. States with only zeros in their row are absorbing.}
@@ -19,6 +22,12 @@ possible. States with only zeros in their row are absorbing.}
 \item{start}{Initial state (a single state).}
 
 \item{ngrid}{Number of grid points for the product integral.}
+
+\item{extend}{How hazards shorter than the longest one are treated. TRUE:
+extended linearly with their average rate. Numeric: extended with this
+rate (a scalar or one per transition), so 0 keeps them flat; \code{cens}
+is then extended with its average rate. FALSE or NULL: not extended, and
+follow-up stops where the shortest one ends.}
 }
 \value{
 Matrix with one row per time and one column per state; each row sums

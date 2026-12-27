@@ -17,15 +17,21 @@ sim_msm(
   max.jumps = 100,
   extend = TRUE,
   var.z = NULL,
-  frailty.trans = NULL
+  frailty.trans = NULL,
+  strata = NULL,
+  cens.time = NULL,
+  cens.strata = NULL
 )
 }
 \arguments{
 \item{n}{Number of subjects.}
 
-\item{cumhaz}{Named list of cumulative hazards, one for each possible
-transition, with names "i->j" (see \code{\link{trans_names}}). Each is a
-two column matrix or data.frame: time and cumulative hazard.}
+\item{cumhaz}{Either a named list of cumulative hazards, one for each
+possible transition, with names "i->j" (see \code{\link{trans_names}}),
+each a two column matrix or data.frame: time and cumulative hazard. Or a
+\code{phreg} object stratified on transition, with strata "i->j" or the
+numbers 1,...,p in the order of \code{\link{trans_names}}. Its baseline
+hazards are used; give covariate effects through \code{rr}.}
 
 \item{tmat}{K x K matrix with tmat[i,j]=1 if the transition i -> j is
 possible. States with only zeros in their row are absorbing.}
@@ -42,7 +48,9 @@ subject. Used for history dependent effects.}
 \item{start}{Initial state, a scalar or a vector of length n.}
 
 \item{cens}{Optional cumulative censoring hazard, on the same form as the
-elements of \code{cumhaz}.}
+elements of \code{cumhaz}, or a list of them, one per censoring stratum.
+Each subject gets one censoring time, on the time since start, which
+applies to all transitions.}
 
 \item{rrc}{Optional relative risks for censoring, vector of length n.}
 
@@ -50,13 +58,24 @@ elements of \code{cumhaz}.}
 
 \item{max.jumps}{Maximum number of transitions per subject.}
 
-\item{extend}{If TRUE shorter cumulative hazards (including \code{cens}) are
-extended linearly, with their average rate, to the longest time range. If
-FALSE follow-up stops where the shortest one ends.}
+\item{extend}{How hazards shorter than the longest one are treated. TRUE:
+extended linearly with their average rate. Numeric: extended with this
+rate (a scalar or one per transition), so 0 keeps them flat; \code{cens}
+is then extended with its average rate. FALSE or NULL: not extended, and
+follow-up stops where the shortest one ends.}
 
 \item{var.z}{Optional variance of a shared gamma frailty with mean 1.}
 
 \item{frailty.trans}{Transitions the frailty acts on, default all.}
+
+\item{strata}{Optional n x p matrix of strata (coded 0,1,...) with column
+names "i->j", for transitions where \code{cumhaz[["i->j"]]} is a list with
+one cumulative hazard per stratum.}
+
+\item{cens.time}{Optional fixed censoring time(s), a scalar or one per
+subject. With \code{cens} the earlier of the two is used.}
+
+\item{cens.strata}{Optional censoring strata (0,1,...), vector of length n.}
 }
 \value{
 data.frame with one row per sojourn: \code{id}, \code{start},
@@ -88,7 +107,7 @@ base1 <- CPH_HPN_CRBSI$crbsi
 dr <- CPH_HPN_CRBSI$terminal
 tmat <- rbind(c(0,1,1), c(1,0,1), c(0,0,0))
 cumhaz <- list("1->2"=base1, "1->3"=dr,
-               "2->1"=cbind(c(0,5110), c(0,102)),
+               "2->1"=cbind(c(0,5110), c(0,25)),
                "2->3"=scalecumhaz(dr,1.5))
 x <- rbinom(200, 1, 0.5)
 d <- sim_msm(200, cumhaz, tmat, rr=cbind("1->3"=exp(0.5*x)))

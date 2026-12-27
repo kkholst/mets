@@ -12,25 +12,40 @@
 \item{type}{one of the types above.}
 
 \item{...}{further arguments: for \code{"model"}: \code{labels} (\code{"counts"} or
-\code{"none"}), \code{pstate.time}, \code{layout}, \code{cex}, \code{col.box}, \code{col.arrow},
-\code{main}; for \code{"pstate"}: \code{states}, \code{level}, \code{conf.type}, \code{ngrid}, \code{ncol}.}
+\code{"none"}), \code{pstate.time}, \code{layout} (for \pkg{igraph}: a matrix of coordinates, one
+row per plotted state, or a function of the graph; otherwise passed on to \pkg{lava}),
+\code{cex}, \code{col.box}, \code{col.arrow}, \code{main}, and further arguments of
+\code{plot} for \code{lvm} objects (for \pkg{igraph} also \code{vertex.*} and \code{edge.*});
+for \code{"pstate"}: \code{states}, \code{level}, \code{conf.type}, \code{ngrid} (default \code{NULL}: the
+transition times, i.e. the exact step functions, or a regular grid of 1000 points if there are
+more transition times than that; a number gives a regular grid of that size), \code{ncol};
+for \code{"rmst"}: \code{states}, \code{level}, \code{ngrid}, \code{ci} (add pointwise limits,
+default \code{FALSE}), \code{col}, \code{lwd}, \code{legend}.}
 }
 \description{
 \describe{
- \item{\code{type = "model"}}{the multistate diagram: boxes for the states and arrows for the
-  observed transitions labelled with their counts (optionally also \eqn{P(0,t)} inside the
-  boxes). Drawn with base graphics; a layout (matrix of coordinates, one row per state) can be
-  given.}
+ \item{\code{type = "model"}}{the multistate diagram: one node per state and one arrow per
+  observed transition, labelled with the number of transitions (\code{labels = "counts"}) and
+  optionally with \eqn{P(0,t)} in the nodes (\code{pstate.time}). The transition matrix is
+  converted to a \pkg{lava} \code{lvm} object and drawn with \code{plot} for \code{lvm} objects,
+  so \strong{this plot needs \pkg{lava} and one of the graph engines that \pkg{lava} supports:
+  \pkg{igraph}, or \pkg{Rgraphviz} (with \pkg{graph}), or \pkg{visNetwork}}. The engine is the
+  one chosen by \pkg{lava} (\code{lava::lava.options(plot.engine = )}); if \pkg{Rgraphviz} is
+  not installed \pkg{lava} falls back to \pkg{visNetwork} and then to \pkg{igraph}.}
  \item{\code{"pstate"}}{curves of \eqn{P(0,t)} with robust pointwise intervals, one panel per state.}
  \item{\code{"stacked"}}{stacked state occupation probabilities.}
- \item{\code{"rmst"}}{expected time in each state on the \code{times} grid (stacked bars).}
+ \item{\code{"rmst"}}{expected time in each state up to \eqn{t}, as curves against \eqn{t} (one per
+  state, optionally with pointwise limits), from the all-times results; the curves are piecewise linear
+  between transition times, with slope \eqn{P(0,u)}.}
 }
 }
 \examples{
 d <- simulate_illness_death(300, seed = 1)
 fit <- aalen_johansen(Event(tstart, tstop, status) ~ trans(from, to) + cluster(cluster), data = d)
-plot(fit)                              # model diagram with counts
-plot(fit, pstate.time = 10)            # with P(0,10) in the boxes
+if (requireNamespace("lava", quietly = TRUE) && requireNamespace("igraph", quietly = TRUE)) {
+  plot(fit)                              # model diagram with counts
+  plot(fit, pstate.time = 10)            # with P(0,10) in the boxes
+}
 plot(fit, type = "pstate")
 plot(fit, type = "stacked")
 }

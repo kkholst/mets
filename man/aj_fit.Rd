@@ -12,11 +12,12 @@ aj_fit(
   init = NULL,
   tau = Inf,
   times = NULL,
-  cov = c("grid", "all", "none"),
+  cov = c("all", "grid", "none"),
   influence = FALSE,
   rmst = NULL,
   method = c("linear", "forward", "both"),
-  max_inverse = 100
+  max_inverse = 100,
+  full = FALSE
 )
 }
 \arguments{
@@ -37,31 +38,42 @@ It is treated as known.}
 reported with joint covariance. Default: round times from \code{pretty()} up to \code{tau} (or the
 largest transition time).}
 
-\item{cov}{\code{"grid"} (default): robust covariance at \code{times}; \code{"all"}: also
-the covariance of \eqn{P(0,t)} at every transition time; \code{"none"}: estimates only.}
+\item{cov}{\code{"all"} (default): the joint robust covariance at \code{times}, and in addition the
+estimates and robust standard errors of \eqn{P(0,t)} and of the expected time in state at
+\emph{every} transition time, kept in the fit; \code{"grid"}: only the joint covariance at
+\code{times} (the all-times results are then computed once, when first needed, by
+\code{pstate_at}, \code{rmst_at} or \code{plot}); \code{"none"}: estimates only.}
 
 \item{influence}{keep the cluster influence matrix (clusters x quantities) in the fit?}
 
 \item{rmst}{deprecated: times added to \code{times} (the expected time in state is always
 computed at \code{times}).}
 
-\item{method}{used when \code{cov = "all"}: \code{"linear"} (default), \code{"forward"}, or
-\code{"both"}, which computes the two and compares them.}
+\item{method}{used when \code{cov = "all"}: \code{"linear"} (default), \code{"forward"} (forward
+recursion, probabilities only, quadratic in the number of rows), or
+\code{"both"}, which computes the two and compares them (\code{cov.diff}).}
 
 \item{max_inverse}{for the linear method: restart the product when an entry of the inverse
 exceeds this value in absolute value.}
+
+\item{full}{with \code{cov = "all"}: also keep the full \eqn{S \times S} covariance matrices at every
+transition time (\code{cov}, \code{cov.rmst}, \code{cov.pstate.rmst}); default \code{FALSE}, since
+they need memory of order \eqn{3 S^2 m} (\eqn{m} = number of transition times).}
 }
 \value{
 an object of class \code{aalen_johansen} with elements \code{time}, \code{pstate}
   (P(0,t) at the transition times), \code{nrisk}, \code{nevent}, \code{grid} (estimates,
   standard errors and the joint covariance at \code{times}), \code{transitions},
-  \code{counts}, and, with \code{cov="all"}, \code{se}, \code{cov}, \code{cov.method} and
-  \code{restarts} (linear method). With \code{method="both"}, \code{se} and \code{cov} are from the
-  linear method and the fit also has \code{se.forward}, \code{cov.forward} and
-  \code{cov.diff} (largest absolute difference relative to the largest absolute entry).
-  The linear method also gives, at every transition time, \code{rmst} (expected time in each
-  state), \code{se.rmst}, \code{cov.rmst} and \code{cov.pstate.rmst} (rows: probabilities,
-  columns: expected times). These are not computed by \code{method="forward"}.
+  \code{counts}, and, with \code{cov="all"}, at every transition time (matrices, rows = transition
+  times, columns = states): \code{se} (standard errors of \code{pstate}), \code{rmst} (expected time
+  in each state up to that time) and \code{se.rmst}; also \code{cov.method} and \code{restarts}
+  (linear method). With \code{full = TRUE} also the \eqn{S \times S \times m} covariance arrays
+  \code{cov} (probabilities), \code{cov.rmst} (expected times) and \code{cov.pstate.rmst} (rows:
+  probabilities, columns: expected times). With \code{method="both"}, \code{se} (and \code{cov}) are
+  from the linear method and the fit also has \code{se.forward}, (with \code{full}) \code{cov.forward}
+  and \code{cov.diff} (largest difference relative to the largest entry). The forward method gives
+  only probabilities (no \code{rmst}); results for expected time in state are then computed when
+  first needed.
 }
 \description{
 Estimates the state occupation probabilities \eqn{P(0,t)=Q(0)\prod(I+d\hat A)} and the
@@ -89,8 +101,12 @@ fit
 fit$grid$P        # P(0,t) at the chosen times
 fit$grid$se_P     # robust standard errors
 fit$grid$rmst     # expected time in each state up to t
-fa <- aj_fit(y, cluster = d$cluster, cov = "all")                    # linear
-fb <- aj_fit(y, cluster = d$cluster, cov = "all", method = "both")
+fa <- aj_fit(y, cluster = d$cluster)               # default: also all transition times
+head(cbind(time = fa$time, fa$pstate, se = fa$se))  # P(0,t) and robust se at every transition time
+head(fa$se.rmst)                                     # se of the expected time in state
+ff <- aj_fit(y, cluster = d$cluster, full = TRUE)    # also the covariances at every time
+dim(ff$cov)
+fb <- aj_fit(y, cluster = d$cluster, method = "both")
 fb$cov.diff       # rounding only
 }
 \seealso{

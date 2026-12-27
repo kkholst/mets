@@ -581,21 +581,28 @@ struct ClusterSums {
   }
 };
 
-// Returns at every transition time: "cov" (Cov of q), "stay" (expected time in each state up to
-// u_k), "cov_stay" (its covariance), "cov_prob_stay" (rows: q, columns: stay) and "restarts".
+// Returns at every transition time (m x S matrices): "stay" (expected time in each state up to u_k)
+// and the variances "var_prob" (of q), "var_stay" (of the expected time) and "var_cross"
+// (covariance between q_l and the expected time in l). With full = true it also returns the full
+// S x S x m arrays "cov" (Cov q), "cov_stay" (Cov of the expected times), "cov_prob_stay"
+// (rows: q, columns: stay); with full = false these are empty. Also "restarts".
 // [[Rcpp::export]]
 List aj_cov_lin_cpp(IntegerVector cl, IntegerVector from, IntegerVector to,
                     NumericVector tstart, NumericVector tstop, IntegerVector status,
-                    int S, int C, NumericVector q0, double max_inverse = 100.0) {
+                    int S, int C, NumericVector q0, double max_inverse = 100.0, bool full = true) {
   Multistate ms = prepare(from, to, tstart, tstop, status, S, q0);
   const int m = ms.n_times;
   const int D = 2 * S;                        // x_c = (Z_c, W_c)
 
-  NumericVector cov_prob((size_t)S * S * m), cov_stay((size_t)S * S * m), cov_cross((size_t)S * S * m);
-  cov_prob.attr("dim")  = IntegerVector::create(S, S, m);
-  cov_stay.attr("dim")  = IntegerVector::create(S, S, m);
-  cov_cross.attr("dim") = IntegerVector::create(S, S, m);
-  NumericMatrix stay(m, S);
+  NumericVector cov_prob, cov_stay, cov_cross;               // only filled when full
+  if (full) {
+    cov_prob = NumericVector((size_t)S * S * m); cov_stay = NumericVector((size_t)S * S * m);
+    cov_cross = NumericVector((size_t)S * S * m);
+    cov_prob.attr("dim")  = IntegerVector::create(S, S, m);
+    cov_stay.attr("dim")  = IntegerVector::create(S, S, m);
+    cov_cross.attr("dim") = IntegerVector::create(S, S, m);
+  }
+  NumericMatrix stay(m, S), var_prob(m, S), var_stay(m, S), var_cross(m, S);
 
   std::vector<int> rows_by_entry;
   for (int r = 0; r < ms.n_rows; ++r)
@@ -726,12 +733,16 @@ List aj_cov_lin_cpp(IntegerVector cl, IntegerVector from, IntegerVector to,
     const Mat V = multiply(transpose(T, D), multiply(M, T, D), D);
     for (int i = 0; i < S; ++i) {
       stay(k, i) = theta[i];
-      for (int j = 0; j < S; ++j) {
-        const size_t ix = (size_t)k * S * S + (size_t)j * S + i;          // R column-major
-        cov_prob[ix]  = 0.5 * (V[i * D + j] + V[j * D + i]);
-        cov_stay[ix]  = 0.5 * (V[(S + i) * D + S + j] + V[(S + j) * D + S + i]);
-        cov_cross[ix] = V[i * D + S + j];
-      }
+      var_prob(k, i)  = V[i * D + i];
+      var_stay(k, i)  = V[(S + i) * D + S + i];
+      var_cross(k, i) = V[i * D + S + i];
+      if (full)
+        for (int j = 0; j < S; ++j) {
+          const size_t ix = (size_t)k * S * S + (size_t)j * S + i;          // R column-major
+          cov_prob[ix]  = 0.5 * (V[i * D + j] + V[j * D + i]);
+          cov_stay[ix]  = 0.5 * (V[(S + i) * D + S + j] + V[(S + j) * D + S + i]);
+          cov_cross[ix] = V[i * D + S + j];
+        }
     }
 
     // (6) rows leaving after u_k: B_c <- B_c - H[a, ](k)
@@ -741,6 +752,7 @@ List aj_cov_lin_cpp(IntegerVector cl, IntegerVector from, IntegerVector to,
       cs.add_to_n(cl[r], from[r], -1.0);
     }
   }
-  return List::create(_["cov"] = cov_prob, _["stay"] = stay, _["cov_stay"] = cov_stay,
+  return List::create(_["stay"] = stay, _["var_prob"] = var_prob, _["var_stay"] = var_stay,
+                      _["var_cross"] = var_cross, _["cov"] = cov_prob, _["cov_stay"] = cov_stay,
                       _["cov_prob_stay"] = cov_cross, _["restarts"] = restarts);
 }

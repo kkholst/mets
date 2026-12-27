@@ -13,8 +13,8 @@ aj_ifl_cpp <- function(cl, from, to, tstart, tstop, status, S, C, q0, taus) {
     .Call(`_mets_aj_ifl_cpp`, cl, from, to, tstart, tstop, status, S, C, q0, taus)
 }
 
-aj_cov_lin_cpp <- function(cl, from, to, tstart, tstop, status, S, C, q0, max_inverse = 100.0) {
-    .Call(`_mets_aj_cov_lin_cpp`, cl, from, to, tstart, tstop, status, S, C, q0, max_inverse)
+aj_cov_lin_cpp <- function(cl, from, to, tstart, tstop, status, S, C, q0, max_inverse = 100.0, full = TRUE) {
+    .Call(`_mets_aj_cov_lin_cpp`, cl, from, to, tstart, tstop, status, S, C, q0, max_inverse, full)
 }
 
 .ApplyBy2 <- function(idata, icluster, F, Env, Argument = "x", Columnwise = 0L, Reduce = 0L, epsilon = 1.0e-16) {

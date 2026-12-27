@@ -515,6 +515,7 @@ export(sim_cifs)
 export(sim_illnessdeath)
 export(sim_illnessdeathII)
 export(sim_msm)
+export(sim_msm_phreg)
 export(sim_nordic_random)
 export(sim_nordictwin)
 export(sim_phreg)
@@ -576,7 +577,6 @@ importFrom(grDevices,
 )
 importFrom(graphics,
   abline,
-  arrows,
   axis,
   barplot,
   layout,
@@ -588,14 +588,8 @@ importFrom(graphics,
   mtext,
   par,
   plot,
-  plot.new,
-  plot.window,
   points,
   polygon,
-  rect,
-  strheight,
-  strwidth,
-  text,
   title
 )
 importFrom(lava,

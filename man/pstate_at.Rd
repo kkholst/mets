@@ -20,8 +20,10 @@ pstate_at(fit, ...)
 
 \item{...}{unused.}
 
-\item{times}{times; default the \code{times} grid of the fit. Other times are computed on
-the fly (one backward pass per time, linear in the number of rows).}
+\item{times}{times; default the \code{times} grid of the fit. Other times are looked up in the
+estimates at the transition times (\eqn{P(0,t)} is a step function, the expected time in state
+is linear between transition times), which are computed once, in time linear in the number of
+rows, and kept in the fit; the result is exact, not an approximation.}
 
 \item{level}{confidence level.}
 

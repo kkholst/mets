@@ -1,16 +1,10 @@
 ---
 title: "Aalen-Johansen estimation with robust variance for multistate models"
-author: Klaus Holst & Thomas Scheike
-date: "2026-12-23"
+author: "mets"
+date: "2026-12-27"
 output:
   rmarkdown::html_vignette:
-    fig_caption: no
-  pdf_document:
-    latex_engine: xelatex
-header-includes: 
-  - \usepackage{tikz}
-  - \usepackage{adjustbox}
-  - \usetikzlibrary{positioning, arrows.meta,calc}
+    toc: true
 vignette: >
   %\VignetteIndexEntry{Aalen-Johansen estimation with robust variance for multistate models}
   %\VignetteEngine{knitr::rmarkdown}
@@ -55,10 +49,15 @@ therefore estimated *jointly* with the probabilities: `coef()` and `vcov()` cont
 `P[state]@time` and `T[state]@time`, with covariances between states, between probabilities and expected
 times, and between times.
 
-By default the estimates and their covariance are computed on the grid `times`. With `cov = "all"` the
-probabilities **and** the expected times in state are also computed, with their covariances, at every
-transition time, in time that is linear in the number of rows (`method = "linear"`, the default; see
-`?aj_fit`). The results are in `fit$rmst`, `fit$se.rmst`, `fit$cov.rmst` and `fit$cov.pstate.rmst`.
+By default the fit contains two sets of results. The joint covariance is computed on the grid `times`
+(`vcov()`, `fit$grid`). In addition the probabilities and the expected times in state are computed, with
+their robust **standard errors**, at *every* transition time, in time that is linear in the number of rows:
+`fit$pstate`, `fit$se`, `fit$rmst` and `fit$se.rmst` (one row per transition time, one column per
+state). Plots and `pstate_at()`, `rmst_at()` at other times only look these up, so they are fast.
+The full covariance matrices between the states at every transition time need more memory and are
+therefore optional: with `full = TRUE` they are kept in `fit$cov`, `fit$cov.rmst` and
+`fit$cov.pstate.rmst`. Use `cov = "grid"` to skip the all-times pass (it is then done once, when needed)
+and `cov = "none"` for estimates only; see `?aj_fit`.
 
 ### Robust standard errors
 
@@ -225,6 +224,12 @@ head(as.data.frame(pstate_at(fit, c(2, 7, 12))))
 
 ## Plots
 
+The multistate diagram is drawn from the transition matrix, which is converted to a `lava` model and
+plotted with `lava`'s plot method for `lvm` objects. **This plot therefore needs `lava` together with one
+of the graph engines `lava` supports: `igraph`, or `Rgraphviz` (with `graph`), or `visNetwork`.** If
+`Rgraphviz` is not installed, `lava` falls back to `visNetwork` and then to `igraph`. The other plots use
+base graphics only.
+
 
 ``` r
 plot(fit)                      # multistate diagram with transition counts
@@ -254,7 +259,7 @@ plot(fit, type = "stacked")
 
 
 ``` r
-plot(fit, type = "rmst")       # expected time in each state on the time grid
+plot(fit, type = "rmst")       # expected time in each state against time
 ```
 
 ![](figure/aalen-johansen-plot-rmst-1.png)

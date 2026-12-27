@@ -5,7 +5,7 @@
 # {{{ Aalen-Johansen  (zo to open one fold, zR to open all)
 
 #' @importFrom stats qnorm terms model.frame complete.cases na.pass setNames rexp runif rgamma coef vcov
-#' @importFrom graphics plot plot.new plot.window rect text arrows lines polygon legend par barplot title strwidth strheight
+#' @importFrom graphics plot lines polygon legend par
 #' @importFrom grDevices rgb col2rgb hcl.colors rainbow
 #' @importFrom utils tail
 NULL
@@ -261,10 +261,17 @@ resolve_cluster <- function(id, cluster, data, n) {
 #' @param times times at which \eqn{P(0,t)} and the expected time in state up to \eqn{t} are
 #'   reported with joint covariance. Default: round times from \code{pretty()} up to \code{tau} (or the
 #'   largest transition time).
-#' @param cov \code{"grid"} (default): robust covariance at \code{times}; \code{"all"}: also
-#'   the covariance of \eqn{P(0,t)} at every transition time; \code{"none"}: estimates only.
-#' @param method used when \code{cov = "all"}: \code{"linear"} (default), \code{"forward"}, or
-#'   \code{"both"}, which computes the two and compares them.
+#' @param cov \code{"all"} (default): the joint robust covariance at \code{times}, and in addition the
+#'   estimates and robust standard errors of \eqn{P(0,t)} and of the expected time in state at
+#'   \emph{every} transition time, kept in the fit; \code{"grid"}: only the joint covariance at
+#'   \code{times} (the all-times results are then computed once, when first needed, by
+#'   \code{pstate_at}, \code{rmst_at} or \code{plot}); \code{"none"}: estimates only.
+#' @param full with \code{cov = "all"}: also keep the full \eqn{S \times S} covariance matrices at every
+#'   transition time (\code{cov}, \code{cov.rmst}, \code{cov.pstate.rmst}); default \code{FALSE}, since
+#'   they need memory of order \eqn{3 S^2 m} (\eqn{m} = number of transition times).
+#' @param method used when \code{cov = "all"}: \code{"linear"} (default), \code{"forward"} (forward
+#'   recursion, probabilities only, quadratic in the number of rows), or
+#'   \code{"both"}, which computes the two and compares them (\code{cov.diff}).
 #' @param max_inverse for the linear method: restart the product when an entry of the inverse
 #'   exceeds this value in absolute value.
 #' @param influence keep the cluster influence matrix (clusters x quantities) in the fit?
@@ -273,13 +280,16 @@ resolve_cluster <- function(id, cluster, data, n) {
 #' @return an object of class \code{aalen_johansen} with elements \code{time}, \code{pstate}
 #'   (P(0,t) at the transition times), \code{nrisk}, \code{nevent}, \code{grid} (estimates,
 #'   standard errors and the joint covariance at \code{times}), \code{transitions},
-#'   \code{counts}, and, with \code{cov="all"}, \code{se}, \code{cov}, \code{cov.method} and
-#'   \code{restarts} (linear method). With \code{method="both"}, \code{se} and \code{cov} are from the
-#'   linear method and the fit also has \code{se.forward}, \code{cov.forward} and
-#'   \code{cov.diff} (largest absolute difference relative to the largest absolute entry).
-#'   The linear method also gives, at every transition time, \code{rmst} (expected time in each
-#'   state), \code{se.rmst}, \code{cov.rmst} and \code{cov.pstate.rmst} (rows: probabilities,
-#'   columns: expected times). These are not computed by \code{method="forward"}.
+#'   \code{counts}, and, with \code{cov="all"}, at every transition time (matrices, rows = transition
+#'   times, columns = states): \code{se} (standard errors of \code{pstate}), \code{rmst} (expected time
+#'   in each state up to that time) and \code{se.rmst}; also \code{cov.method} and \code{restarts}
+#'   (linear method). With \code{full = TRUE} also the \eqn{S \times S \times m} covariance arrays
+#'   \code{cov} (probabilities), \code{cov.rmst} (expected times) and \code{cov.pstate.rmst} (rows:
+#'   probabilities, columns: expected times). With \code{method="both"}, \code{se} (and \code{cov}) are
+#'   from the linear method and the fit also has \code{se.forward}, (with \code{full}) \code{cov.forward}
+#'   and \code{cov.diff} (largest difference relative to the largest entry). The forward method gives
+#'   only probabilities (no \code{rmst}); results for expected time in state are then computed when
+#'   first needed.
 #' @seealso \code{\link{aalen_johansen}}, \code{\link{summary.aalen_johansen}},
 #'   \code{\link{pstate_at}}, \code{\link{rmst_at}}, \code{\link{aj_lincomb}}
 #' @examples
@@ -290,13 +300,17 @@ resolve_cluster <- function(id, cluster, data, n) {
 #' fit$grid$P        # P(0,t) at the chosen times
 #' fit$grid$se_P     # robust standard errors
 #' fit$grid$rmst     # expected time in each state up to t
-#' fa <- aj_fit(y, cluster = d$cluster, cov = "all")                    # linear
-#' fb <- aj_fit(y, cluster = d$cluster, cov = "all", method = "both")
+#' fa <- aj_fit(y, cluster = d$cluster)               # default: also all transition times
+#' head(cbind(time = fa$time, fa$pstate, se = fa$se))  # P(0,t) and robust se at every transition time
+#' head(fa$se.rmst)                                     # se of the expected time in state
+#' ff <- aj_fit(y, cluster = d$cluster, full = TRUE)    # also the covariances at every time
+#' dim(ff$cov)
+#' fb <- aj_fit(y, cluster = d$cluster, method = "both")
 #' fb$cov.diff       # rounding only
 #' @export
 aj_fit <- function(y, id = NULL, cluster = NULL, data = NULL, init = NULL, tau = Inf,
-                   times = NULL, cov = c("grid", "all", "none"), influence = FALSE, rmst = NULL,
-                   method = c("linear", "forward", "both"), max_inverse = 100) {
+                   times = NULL, cov = c("all", "grid", "none"), influence = FALSE, rmst = NULL,
+                   method = c("linear", "forward", "both"), max_inverse = 100, full = FALSE) {
   stopifnot(inherits(y, "MSEvent"))
   cov <- match.arg(cov)
   method <- match.arg(method)
@@ -333,22 +347,33 @@ aj_fit <- function(y, id = NULL, cluster = NULL, data = NULL, init = NULL, tau =
   if (cov == "all") {
     args <- list(pp$cl, pp$from, pp$to, pp$tstart, pp$tstop, pp$status, S, pp$C, q0)
     tidy <- function(cv) { cv <- cv[, , keep, drop = FALSE]; dimnames(cv) <- list(st, st, NULL); cv }
-    se_of <- function(cv) matrix(t(vapply(seq_along(out$time), function(k) sqrt(pmax(diag(cv[, , k]), 0)),
-                                          numeric(S))), ncol = S, dimnames = list(NULL, st))
+    vm <- function(v) { v <- v[keep, , drop = FALSE]; dimnames(v) <- list(NULL, st); v }
+    se_of <- function(cv) {                    # square roots of the diagonals, K x S
+      K <- dim(cv)[3]
+      matrix(sqrt(pmax(t(matrix(cv, S * S, K)[seq(1, S * S, by = S + 1), , drop = FALSE]), 0)),
+             K, S, dimnames = list(NULL, st))
+    }
     if (method != "forward") {
-      lin <- do.call(aj_cov_lin_cpp, c(args, max_inverse))
+      lin <- do.call(aj_cov_lin_cpp, c(args, list(max_inverse, full || method == "both")))
       out$restarts <- lin$restarts
-      out$cov <- tidy(lin$cov); out$se <- se_of(out$cov)
-      out$rmst <- lin$stay[keep, , drop = FALSE]; colnames(out$rmst) <- st
-      out$cov.rmst <- tidy(lin$cov_stay); out$se.rmst <- se_of(out$cov.rmst)
-      out$cov.pstate.rmst <- tidy(lin$cov_prob_stay)
+      out$rmst <- vm(lin$stay)
+      out$se <- sqrt(pmax(vm(lin$var_prob), 0)); out$se.rmst <- sqrt(pmax(vm(lin$var_stay), 0))
+      out$.all <- list(time = out$time, P = out$pstate, stay = out$rmst,
+                       vP = vm(lin$var_prob), vS = vm(lin$var_stay), vC = vm(lin$var_cross))
+      if (full) {
+        out$cov <- tidy(lin$cov); out$cov.rmst <- tidy(lin$cov_stay)
+        out$cov.pstate.rmst <- tidy(lin$cov_prob_stay)
+      }
     }
     if (method != "linear") {
       cvq <- tidy(do.call(aj_cov_all_cpp, args))
-      if (method == "forward") { out$cov <- cvq; out$se <- se_of(cvq) }
-      else {
-        out$cov.forward <- cvq; out$se.forward <- se_of(cvq)
-        out$cov.diff <- max(abs(out$cov - cvq)) / max(abs(cvq), .Machine$double.xmin)
+      if (method == "forward") {
+        out$se <- se_of(cvq)
+        if (full) out$cov <- cvq
+      } else {
+        out$se.forward <- se_of(cvq)
+        out$cov.diff <- max(abs(tidy(lin$cov) - cvq)) / max(abs(cvq), .Machine$double.xmin)
+        if (full) out$cov.forward <- cvq
       }
     }
     out$cov.method <- method
@@ -358,6 +383,7 @@ aj_fit <- function(y, id = NULL, cluster = NULL, data = NULL, init = NULL, tau =
   out$tau <- tau; out$n.rows <- n; out$n.clusters <- pp$C
   out$cluster.by <- if (!is.null(cl$cluster)) "cluster" else if (!is.null(cl$id)) "id" else "row"
   out$.pp <- pp
+  out$.cache <- new.env()                  # filled lazily by .aj_all()
   class(out) <- "aalen_johansen"
   out
 }
@@ -636,6 +662,51 @@ aj_diff <- function(fit, s1, s2, level = 0.95) {
 # }}}1
 
 # {{{1 pstate_at, rmst_at
+#' Linear all-times results of a fit (computed once, then cached)
+#'
+#' Probabilities, expected times in state and their variances (and the covariance between the
+#' probability and the expected time of the same state) at every transition time, by the linear
+#' algorithm. They are taken from the fit when \code{cov = "all"} was used with the linear method,
+#' otherwise computed once from the data (cost linear in the number of rows) and kept in the
+#' fit's cache.
+#' @noRd
+.aj_all <- function(fit) {
+  if (!is.null(fit$.all)) return(fit$.all)                  # computed by aj_fit(cov = "all")
+  ch <- fit$.cache
+  if (!is.null(ch) && !is.null(ch$all)) return(ch$all)
+  K <- length(fit$time); S <- length(fit$states); pp <- fit$.pp; ix <- seq_len(K)
+  lin <- aj_cov_lin_cpp(pp$cl, pp$from, pp$to, pp$tstart, pp$tstop, pp$status, S, pp$C, fit$q0, 100, FALSE)
+  all <- list(time = fit$time, P = fit$pstate, stay = lin$stay[ix, , drop = FALSE],
+              vP = lin$var_prob[ix, , drop = FALSE], vS = lin$var_stay[ix, , drop = FALSE],
+              vC = lin$var_cross[ix, , drop = FALSE])
+  if (!is.null(ch)) ch$all <- all
+  all
+}
+
+#' Estimates and standard errors at arbitrary times, from the all-times results
+#'
+#' P(0,t) is a step function, so its value and variance are those at the last transition time
+#' <= t. The expected time in state is linear between transition times: with u the last
+#' transition time <= t and g = t - u,  stay(t) = stay(u) + g P(u)  and
+#' Var stay(t) = Var stay(u) + 2 g Cov(P(u), stay(u)) + g^2 Var P(u)  (per state).
+#' Before the first transition P = Q(0) and stay = t Q(0) (no variance).
+#' @noRd
+.aj_at <- function(fit, times) {
+  a <- .aj_all(fit); times <- as.numeric(times)
+  S <- ncol(a$P); k <- findInterval(times, a$time); i <- pmax(k, 1L); first <- k == 0L
+  gap <- times - ifelse(first, 0, a$time[i])
+  pick <- function(m, fill = 0) { v <- m[i, , drop = FALSE]; v[first, ] <- fill; v }
+  P <- pick(a$P)
+  if (any(first)) P[first, ] <- matrix(fit$q0, sum(first), S, byrow = TRUE)
+  vP <- pick(a$vP); vS <- pick(a$vS); vC <- pick(a$vC); stay <- pick(a$stay)
+  rmst <- stay + gap * P
+  vr <- vS + 2 * gap * vC + gap^2 * vP
+  dn <- list(times, fit$states)
+  mk <- function(v) { dimnames(v) <- dn; v }
+  list(times = times, P = mk(P), rmst = mk(rmst),
+       se_P = mk(sqrt(pmax(vP, 0))), se_rmst = mk(sqrt(pmax(vr, 0))))
+}
+
 #' @noRd
 .grid_for <- function(fit, times) {
   g <- fit$grid
@@ -650,7 +721,7 @@ aj_diff <- function(fit, s1, s2, level = 0.95) {
     return(list(times = times, P = g$P[ix, , drop = FALSE], rmst = g$rmst[ix, , drop = FALSE],
                 se_P = g$se_P[ix, , drop = FALSE], se_rmst = g$se_rmst[ix, , drop = FALSE]))
   }
-  .aj_grid(fit$.pp, fit$q0, times)          # new backward pass (linear in n per time)
+  .aj_at(fit, times)      # look-up in the all-times linear results (computed once, cached)
 }
 
 #' State occupation probabilities with confidence intervals
@@ -659,8 +730,10 @@ aj_diff <- function(fit, s1, s2, level = 0.95) {
 #' distribution, with robust standard errors and pointwise confidence limits.
 #'
 #' @param fit an \code{aalen_johansen} fit.
-#' @param times times; default the \code{times} grid of the fit. Other times are computed on
-#'   the fly (one backward pass per time, linear in the number of rows).
+#' @param times times; default the \code{times} grid of the fit. Other times are looked up in the
+#'   estimates at the transition times (\eqn{P(0,t)} is a step function, the expected time in state
+#'   is linear between transition times), which are computed once, in time linear in the number of
+#'   rows, and kept in the fit; the result is exact, not an approximation.
 #' @param level confidence level.
 #' @param conf.type \code{"cloglog"}, \code{"log"} or \code{"plain"}.
 #' @param ... unused.
@@ -811,24 +884,39 @@ print.aalen_johansen_strata <- function(x, ...) {
 #' Plot an Aalen-Johansen fit
 #'
 #' \describe{
-#'  \item{\code{type = "model"}}{the multistate diagram: boxes for the states and arrows for the
-#'   observed transitions labelled with their counts (optionally also \eqn{P(0,t)} inside the
-#'   boxes). Drawn with base graphics; a layout (matrix of coordinates, one row per state) can be
-#'   given.}
+#'  \item{\code{type = "model"}}{the multistate diagram: one node per state and one arrow per
+#'   observed transition, labelled with the number of transitions (\code{labels = "counts"}) and
+#'   optionally with \eqn{P(0,t)} in the nodes (\code{pstate.time}). The transition matrix is
+#'   converted to a \pkg{lava} \code{lvm} object and drawn with \code{plot} for \code{lvm} objects,
+#'   so \strong{this plot needs \pkg{lava} and one of the graph engines that \pkg{lava} supports:
+#'   \pkg{igraph}, or \pkg{Rgraphviz} (with \pkg{graph}), or \pkg{visNetwork}}. The engine is the
+#'   one chosen by \pkg{lava} (\code{lava::lava.options(plot.engine = )}); if \pkg{Rgraphviz} is
+#'   not installed \pkg{lava} falls back to \pkg{visNetwork} and then to \pkg{igraph}.}
 #'  \item{\code{"pstate"}}{curves of \eqn{P(0,t)} with robust pointwise intervals, one panel per state.}
 #'  \item{\code{"stacked"}}{stacked state occupation probabilities.}
-#'  \item{\code{"rmst"}}{expected time in each state on the \code{times} grid (stacked bars).}
+#'  \item{\code{"rmst"}}{expected time in each state up to \eqn{t}, as curves against \eqn{t} (one per
+#'   state, optionally with pointwise limits), from the all-times results; the curves are piecewise linear
+#'   between transition times, with slope \eqn{P(0,u)}.}
 #' }
 #' @param x an \code{aalen_johansen} fit.
 #' @param type one of the types above.
 #' @param ... further arguments: for \code{"model"}: \code{labels} (\code{"counts"} or
-#'   \code{"none"}), \code{pstate.time}, \code{layout}, \code{cex}, \code{col.box}, \code{col.arrow},
-#'   \code{main}; for \code{"pstate"}: \code{states}, \code{level}, \code{conf.type}, \code{ngrid}, \code{ncol}.
+#'   \code{"none"}), \code{pstate.time}, \code{layout} (for \pkg{igraph}: a matrix of coordinates, one
+#'   row per plotted state, or a function of the graph; otherwise passed on to \pkg{lava}),
+#'   \code{cex}, \code{col.box}, \code{col.arrow}, \code{main}, and further arguments of
+#'   \code{plot} for \code{lvm} objects (for \pkg{igraph} also \code{vertex.*} and \code{edge.*});
+#'   for \code{"pstate"}: \code{states}, \code{level}, \code{conf.type}, \code{ngrid} (default \code{NULL}: the
+#'   transition times, i.e. the exact step functions, or a regular grid of 1000 points if there are
+#'   more transition times than that; a number gives a regular grid of that size), \code{ncol};
+#'   for \code{"rmst"}: \code{states}, \code{level}, \code{ngrid}, \code{ci} (add pointwise limits,
+#'   default \code{FALSE}), \code{col}, \code{lwd}, \code{legend}.
 #' @examples
 #' d <- simulate_illness_death(300, seed = 1)
 #' fit <- aalen_johansen(Event(tstart, tstop, status) ~ trans(from, to) + cluster(cluster), data = d)
-#' plot(fit)                              # model diagram with counts
-#' plot(fit, pstate.time = 10)            # with P(0,10) in the boxes
+#' if (requireNamespace("lava", quietly = TRUE) && requireNamespace("igraph", quietly = TRUE)) {
+#'   plot(fit)                              # model diagram with counts
+#'   plot(fit, pstate.time = 10)            # with P(0,10) in the boxes
+#' }
 #' plot(fit, type = "pstate")
 #' plot(fit, type = "stacked")
 #' @export
@@ -839,69 +927,105 @@ plot.aalen_johansen <- function(x, type = c("model", "pstate", "stacked", "rmst"
   invisible(x)
 }
 
+#' Transition matrix -> lava model
+#'
+#' @param m logical matrix with dimnames, \code{m[from, to]} is \code{TRUE} for a transition.
+#' @param labels optional named character vector of node labels (names = states).
+#' @noRd
+.aj_mat2lvm <- function(m, labels = NULL, ...) {
+  mod <- lava::lvm(colnames(m))
+  for (i in seq_len(ncol(m))) {
+    col <- m[, i]
+    if (any(col)) {
+      from <- names(col)[which(col)]
+      mod <- lava::regression(mod, to = colnames(m)[i], from = from)
+    }
+  }
+  mod <- lava::`exogenous<-`(mod, value = NULL)
+  if (!is.null(labels)) mod <- lava::`labels<-`(mod, value = labels)
+  mod
+}
+
+#' Graph engine used by lava::plot.lvm (same fall-back order as lava); NA if none is available
+#' @noRd
+.aj_plot_engine <- function() {
+  have <- function(p) requireNamespace(p, quietly = TRUE)
+  eng <- tolower(lava::lava.options()$plot.engine)
+  if (eng == "rgraphviz" && !(have("graph") && have("Rgraphviz"))) eng <- "visnetwork"
+  if (eng == "visnetwork" && !have("visNetwork")) eng <- "igraph"
+  if (eng == "igraph" && !have("igraph")) return(NA_character_)
+  eng
+}
+
 #' @noRd
 .plot_model <- function(x, labels = c("counts", "none"), pstate.time = NULL, layout = NULL, cex = 1,
                         col.box = "grey92", col.arrow = "grey30", main = "", ...) {
   labels <- match.arg(labels)
-  st <- x$states; S <- length(st); cn <- x$counts
+  if (!requireNamespace("lava", quietly = TRUE))
+    stop("plot(type = 'model') needs the 'lava' package, with one of 'igraph', 'Rgraphviz' (and 'graph') ",
+         "or 'visNetwork' for drawing the graph")
+  eng <- .aj_plot_engine()
+  if (is.na(eng))
+    stop("plot(type = 'model') needs a graph engine for lava: install 'igraph' (or 'Rgraphviz' with 'graph', ",
+         "or 'visNetwork')")
+  st <- x$states; cn <- x$counts
   used <- which(rowSums(cn) + colSums(cn) > 0 | x$q0 > 0)
-  edges <- which(cn > 0, arr.ind = TRUE)
-  lev <- rep(0, S)                                              # longest path from a source
-  for (it in seq_len(S)) for (e in seq_len(nrow(edges))) {
-    i <- edges[e, 1]; j <- edges[e, 2]
-    if (lev[j] < lev[i] + 1) lev[j] <- min(lev[i] + 1, S)
-  }
-  if (is.null(layout)) {
-    xy <- matrix(NA_real_, S, 2, dimnames = list(st, NULL))
-    for (l in unique(lev[used])) {
-      idx <- intersect(which(lev == l), used)
-      xy[idx, 1] <- l; xy[idx, 2] <- rev(seq_along(idx)) - (length(idx) + 1) / 2
-    }
-  } else xy <- as.matrix(layout)
-  lab <- st
+  nm <- st[used]
+  tm <- unname(x$transitions[used, used, drop = FALSE]); dimnames(tm) <- list(nm, nm)
+  lab <- stats::setNames(nm, nm)
   if (!is.null(pstate.time)) {
     pe <- pstate_at(x, pstate.time)$est[1, ]
-    lab <- paste0(st, "\n", sprintf("P(%s) = %.2f", format(pstate.time), pe))
+    lab[] <- paste0(nm, "\nP(", format(pstate.time), ") = ", sprintf("%.2f", pe[used]))
   }
-  xr <- range(xy[used, 1]); yr <- range(xy[used, 2])
-  plot.new(); plot.window(xlim = c(xr[1] - 0.7, xr[2] + 0.7), ylim = c(yr[1] - 0.7, yr[2] + 0.7))
-  if (nzchar(main)) title(main = main)
-  hw <- strwidth(lab, cex = cex) / 2 + 0.06; hh <- strheight(lab, cex = cex) / 2 + 0.06
-  clip <- function(d, a, b) min(if (d[1] == 0) Inf else a / abs(d[1]), if (d[2] == 0) Inf else b / abs(d[2]))
-  for (e in seq_len(nrow(edges))) {
-    i <- edges[e, 1]; j <- edges[e, 2]
-    d <- xy[j, ] - xy[i, ]
-    skip <- abs(lev[j] - lev[i]) > 1 || (d[2] == 0 && any(used != i & used != j &
-              xy[used, 2] == xy[i, 2] & xy[used, 1] > min(xy[i, 1], xy[j, 1]) & xy[used, 1] < max(xy[i, 1], xy[j, 1])))
-    if (!skip) {                                              # straight arrow
-      p1 <- xy[i, ] + d * clip(d, hw[i], hh[i]); p2 <- xy[j, ] - d * clip(d, hw[j], hh[j])
-      arrows(p1[1], p1[2], p2[1], p2[2], length = 0.1, col = col.arrow)
-      lp <- (p1 + p2) / 2 + c(-d[2], d[1]) / sqrt(sum(d^2)) * 0.08
-    } else {                                                  # curved arrow over/under the boxes in between
-      side <- if ((i + j) %% 2 == 0) 1 else -1
-      ctrl <- (xy[i, ] + xy[j, ]) / 2 + c(0, side * (max(hh) + 0.35))
-      d1 <- ctrl - xy[i, ]; d2 <- xy[j, ] - ctrl
-      p1 <- xy[i, ] + d1 * clip(d1, hw[i], hh[i]); p2 <- xy[j, ] - d2 * clip(d2, hw[j], hh[j])
-      s <- seq(0, 1, length.out = 25)
-      bz <- cbind((1 - s)^2 * p1[1] + 2 * (1 - s) * s * ctrl[1] + s^2 * p2[1],
-                  (1 - s)^2 * p1[2] + 2 * (1 - s) * s * ctrl[2] + s^2 * p2[2])
-      lines(bz[-25, 1], bz[-25, 2], col = col.arrow)
-      arrows(bz[24, 1], bz[24, 2], bz[25, 1], bz[25, 2], length = 0.1, col = col.arrow)
-      lp <- c(bz[13, 1], bz[13, 2] + side * 0.08)
-    }
-    if (labels == "counts") text(lp[1], lp[2], cn[i, j], cex = 0.8 * cex, col = col.arrow)
+  mod <- .aj_mat2lvm(tm, labels = lab)
+  if (labels == "counts") {
+    ed <- which(tm, arr.ind = TRUE)
+    for (r in seq_len(nrow(ed)))
+      mod <- lava::`edgelabels<-`(mod, from = nm[ed[r, 1]], to = nm[ed[r, 2]],
+                                  value = as.character(cn[used[ed[r, 1]], used[ed[r, 2]]]))
   }
-  for (s in used) {
-    rect(xy[s, 1] - hw[s], xy[s, 2] - hh[s], xy[s, 1] + hw[s], xy[s, 2] + hh[s], col = col.box, border = "grey30")
-    text(xy[s, 1], xy[s, 2], lab[s], cex = cex)
+  args <- list(mod, labels = FALSE, ...)
+  if (eng == "igraph") {
+    if (is.null(layout))                       # layers (initial states first) from left to right
+      layout <- function(g) { L <- igraph::layout_with_sugiyama(g)$layout; cbind(-L[, 2], L[, 1]) }
+    # igraph sizes boxes relative to the device, text has a fixed size: size the boxes from the text
+    if (grDevices::dev.cur() == 1L) grDevices::dev.new()
+    lines <- strsplit(unname(lab), "\n", fixed = TRUE)
+    tw <- max(graphics::strwidth(unlist(lines), units = "inches", cex = cex))
+    th <- graphics::strheight("Ag", units = "inches", cex = cex)
+    dev <- grDevices::dev.size("in"); dev[2] <- dev[2] - if (nzchar(main)) 0.4 else 0
+    defaults <- list(plot.engine = "igraph", layout = layout, vertex.label = unname(lab),
+                     vertex.shape = "rectangle", vertex.color = col.box, vertex.frame.color = "grey30",
+                     vertex.label.color = "black", vertex.label.cex = cex,
+                     vertex.size = 400 * (1.2 * tw + 0.12) / dev[1],
+                     vertex.size2 = 400 * (max(lengths(lines)) * 1.7 * th + 0.12) / dev[2],
+                     edge.color = col.arrow, edge.label.color = col.arrow, edge.label.cex = 0.8 * cex,
+                     edge.arrow.size = 0.6, asp = 0, margin = rep(0.06, 4), main = main)
+  } else {
+    defaults <- list(main = main)
+    if (!is.null(layout)) defaults$layout <- layout
+    else defaults$graph <- list(rankdir = "LR")
   }
+  for (k in names(defaults)) if (is.null(args[[k]])) args[[k]] <- defaults[[k]]
+  invisible(do.call(graphics::plot, args))
+}
+
+#' Times used for the curves: the transition times (exact step functions), thinned to a regular
+#' grid of 1000 points when there are more; or a regular grid of \code{ngrid} points
+#' @noRd
+.aj_plot_times <- function(x, H, ngrid = NULL) {
+  if (is.null(ngrid)) {
+    tt <- unique(c(0, x$time[x$time <= H], H))
+    if (length(tt) > 1000) tt <- seq(0, H, length.out = 1000)
+    tt
+  } else seq(0, H, length.out = ngrid)
 }
 
 #' @noRd
-.plot_pstate <- function(x, states = NULL, level = 0.95, conf.type = "cloglog", ngrid = 40, ncol = NULL,
+.plot_pstate <- function(x, states = NULL, level = 0.95, conf.type = "cloglog", ngrid = NULL, ncol = NULL,
                          col = "black", ...) {
   H <- if (is.finite(x$tau)) x$tau else max(x$time)
-  tt <- seq(0, H, length.out = ngrid)
+  tt <- .aj_plot_times(x, H, ngrid)
   ci <- pstate_at(x, tt, level, conf.type)
   if (is.null(states)) states <- x$states[colSums(x$counts) > 0 | x$q0 > 0]
   nc <- if (is.null(ncol)) ceiling(sqrt(length(states))) else ncol
@@ -928,13 +1052,21 @@ plot.aalen_johansen <- function(x, type = c("model", "pstate", "stacked", "rmst"
 }
 
 #' @noRd
-.plot_rmst <- function(x, col = NULL, ...) {
-  g <- .grid_for(x, NULL); S <- ncol(g$rmst)
-  if (is.null(col)) col <- .aj_cols(S)
-  barplot(t(g$rmst), names.arg = format(g$times, trim = TRUE), col = col, xlab = "tau",
-          xlim = c(0, 1.2 * nrow(g$rmst) + 1.6),
-          ylab = "expected time in state up to tau", legend.text = colnames(g$rmst),
-          args.legend = list(bty = "n"), ...)
+.plot_rmst <- function(x, states = NULL, level = 0.95, ngrid = NULL, ci = FALSE, col = NULL, lwd = 2,
+                       xlab = "time", ylab = "expected time in state up to t", legend = TRUE, ...) {
+  H <- if (is.finite(x$tau)) x$tau else max(x$time)
+  tt <- .aj_plot_times(x, H, ngrid)
+  r <- rmst_at(x, tt, level)
+  if (is.null(states)) states <- x$states[colSums(x$counts) > 0 | x$q0 > 0]
+  if (is.null(col)) col <- .aj_cols(length(states))
+  col <- rep_len(col, length(states)); names(col) <- states
+  ymax <- max(if (ci) r$upper[, states] else r$est[, states])
+  plot(range(tt), c(0, ymax), type = "n", xlab = xlab, ylab = ylab, ...)
+  for (st in states) {
+    lines(tt, r$est[, st], col = col[st], lwd = lwd)
+    if (ci) { lines(tt, r$lower[, st], lty = 2, col = col[st]); lines(tt, r$upper[, st], lty = 2, col = col[st]) }
+  }
+  if (legend) graphics::legend("topleft", states, col = col, lwd = lwd, bty = "n")
 }
 
 #' Compare strata in a plot

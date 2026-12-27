@@ -71,8 +71,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // aj_cov_lin_cpp
-List aj_cov_lin_cpp(IntegerVector cl, IntegerVector from, IntegerVector to, NumericVector tstart, NumericVector tstop, IntegerVector status, int S, int C, NumericVector q0, double max_inverse);
-RcppExport SEXP _mets_aj_cov_lin_cpp(SEXP clSEXP, SEXP fromSEXP, SEXP toSEXP, SEXP tstartSEXP, SEXP tstopSEXP, SEXP statusSEXP, SEXP SSEXP, SEXP CSEXP, SEXP q0SEXP, SEXP max_inverseSEXP) {
+List aj_cov_lin_cpp(IntegerVector cl, IntegerVector from, IntegerVector to, NumericVector tstart, NumericVector tstop, IntegerVector status, int S, int C, NumericVector q0, double max_inverse, bool full);
+RcppExport SEXP _mets_aj_cov_lin_cpp(SEXP clSEXP, SEXP fromSEXP, SEXP toSEXP, SEXP tstartSEXP, SEXP tstopSEXP, SEXP statusSEXP, SEXP SSEXP, SEXP CSEXP, SEXP q0SEXP, SEXP max_inverseSEXP, SEXP fullSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -86,7 +86,8 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< int >::type C(CSEXP);
     Rcpp::traits::input_parameter< NumericVector >::type q0(q0SEXP);
     Rcpp::traits::input_parameter< double >::type max_inverse(max_inverseSEXP);
-    rcpp_result_gen = Rcpp::wrap(aj_cov_lin_cpp(cl, from, to, tstart, tstop, status, S, C, q0, max_inverse));
+    Rcpp::traits::input_parameter< bool >::type full(fullSEXP);
+    rcpp_result_gen = Rcpp::wrap(aj_cov_lin_cpp(cl, from, to, tstart, tstop, status, S, C, q0, max_inverse, full));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -847,7 +848,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_mets_aj_est_cpp", (DL_FUNC) &_mets_aj_est_cpp, 7},
     {"_mets_aj_cov_all_cpp", (DL_FUNC) &_mets_aj_cov_all_cpp, 9},
     {"_mets_aj_ifl_cpp", (DL_FUNC) &_mets_aj_ifl_cpp, 10},
-    {"_mets_aj_cov_lin_cpp", (DL_FUNC) &_mets_aj_cov_lin_cpp, 10},
+    {"_mets_aj_cov_lin_cpp", (DL_FUNC) &_mets_aj_cov_lin_cpp, 11},
     {"_mets_ApplyBy2", (DL_FUNC) &_mets_ApplyBy2, 8},
     {"_mets_ApplyBy", (DL_FUNC) &_mets_ApplyBy, 3},
     {"_mets_S0_FG_GcR", (DL_FUNC) &_mets_S0_FG_GcR, 9},
