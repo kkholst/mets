@@ -1,5 +1,9 @@
+# mets 1.3.13
+  - aalen-johansen for multistate models with robust standard errors `aalen_johansen`,
+  - simulations for multistate models `sim_msm` `sim_msm_phreg`
+
 # mets 1.3.12
-  - brier score for binreg objects `brier_binreg`
+  - cross validated brier score for binreg objects `brier_binreg`
 
 # mets 1.3.11
   - `IC` method for `binregATE`

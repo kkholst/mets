@@ -20,8 +20,10 @@ effects probit models (Liability models)
 including regression modelling (Cox, Fine-Gray, Ghosh-Lin, Binomial
 regression) with fast computation of influence functions. Restricted
 mean survival time regression and years lost for competing risks.
-Average treatment effects and G-computation. All functions can be used
-with clusters and will work for large data.
+Average treatment effects and G-computation. Cross-validate Brier scores
+for binreg objects. Aalen-Johansen for non-markov situation with robust
+standard errors. All functions can be used with clusters and will work
+for large data.
 
 ## Table of Contents
 
