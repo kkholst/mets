@@ -1060,6 +1060,20 @@ plot.aalen_johansen <- function(x, type = c("model", "pstate", "stacked", "rmst"
 }
 
 #' @noRd
+.plot_stacked <- function(x, col = NULL, xlab = "time", ylab = "P(0, t)", ...) {
+  xx <- c(0, x$time); P <- rbind(x$q0, x$pstate); S <- ncol(P); n <- length(xx)
+  cum <- t(apply(P, 1, cumsum))
+  if (is.null(col)) col <- .aj_cols(S)
+  tt <- rep(xx, each = 2)[-1]
+  plot(range(xx), c(0, 1), type = "n", xlab = xlab, ylab = ylab, ...)
+  for (s in S:1) {
+    yy <- rep(cum[, s], each = 2)[-(2 * n)]
+    polygon(c(tt, rev(tt)), c(yy, rep(0, length(yy))), col = col[s], border = NA)
+  }
+  legend("topright", colnames(P), fill = col, bty = "n")
+}
+
+#' @noRd
 .plot_rmst <- function(x, states = NULL, level = 0.95, ngrid = NULL, ci = FALSE, polygon = TRUE, alpha = 0.2, col = NULL, lwd = 2,
                        xlab = "time", ylab = "expected time in state up to t", legend = TRUE, ...) {
   H <- if (is.finite(x$tau)) x$tau else max(x$time)
