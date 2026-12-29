@@ -96,7 +96,7 @@ if (robust) {# {{{
 
    tt <- system.time(simcox1<- .Call("PropTestCoxClust",UdN,Pt,rrw,xx$X,
      object$S0,object$E,
-     10,obs,nn,xx$id,xx$strata,xx$nstrata,object$strata.jumps,xx$jumps))
+     10,obs,nn,xx$id,xx$strata,xx$nstrata,object$strata.jumps,xx$jumps),gcFirst=FALSE)
 
    prt <- n.sim*tt[3]/(10*60)
    if (prt>1 & silent==0) cat(paste("Predicted time minutes",signif(prt,2),"\n"))
@@ -105,7 +105,7 @@ if (robust) {# {{{
 	     n.sim,obs,nn,xx$id,xx$strata,xx$nstrata,object$strata.jumps,xx$jumps)
 } else {# }}}
 ###  or dN_i based  # {{{
-   tt <- system.time(simcox1<-.Call("PropTestCox",U,Pt,10,obs,PACKAGE="mets"))
+   tt <- system.time(simcox1<-.Call("PropTestCox",U,Pt,10,obs,PACKAGE="mets"),gcFirst=FALSE)
    prt <- n.sim*tt[3]/(10*60)
    if (prt>1 & silent==0) cat(paste("Predicted time minutes",signif(prt,2),"\n"))
    simcox <-  .Call("PropTestCox",U,Pt,n.sim,obs,PACKAGE="mets")

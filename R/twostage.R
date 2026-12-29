@@ -383,7 +383,7 @@ if (is.null(data)) stop("Must give data \n");
   opt <- NULL
   if (no.opt==FALSE) {
       if (tolower(method)=="nr") {
-          tim <- system.time(opt <- lava::NR(p,obj,...))
+          tim <- system.time(opt <- lava::NR(p,obj,...),gcFirst=FALSE)
           opt$timing <- tim
           opt$estimate <- opt$par
       } else {

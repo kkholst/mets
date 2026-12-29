@@ -329,8 +329,8 @@ eventpois <- function(object,...,timevar,time,int.len,confint=FALSE,level=0.95,i
             res <- cbind(res,exp(-res[,4]))
         } else {
             S0 <- X%*%V0%*%t(X)
-            system.time(e0 <- estimate(NULL,coef=coefs,vcov=S0,function(x) cumsum(exp(x)*int.len))) ## Cumulative hazard
-            system.time(e1 <- estimate(e0, function(x) exp(-x),level=level)) ## Survival
+            system.time(e0 <- estimate(NULL,coef=coefs,vcov=S0,function(x) cumsum(exp(x)*int.len)),gcFirst=FALSE) ## Cumulative hazard
+            system.time(e1 <- estimate(e0, function(x) exp(-x),level=level),gcFirst=FALSE) ## Survival
             res <- cbind(res,e0$coefmat[,1],e1$coefmat[,c(1,3:4)])
         }
         colnames(res)[4:5] <- c("chaz","surv") 

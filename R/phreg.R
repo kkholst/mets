@@ -110,7 +110,7 @@ phreg01 <- function(X,entry,exit,status,id=NULL,strata=NULL, offset=NULL,weights
   if (p>0) {
   if (no.opt==FALSE) {
       if (tolower(method)=="nr") {
-          tim <- system.time(opt <- lava::NR(beta,obj,...))
+          tim <- system.time(opt <- lava::NR(beta,obj,...),gcFirst=FALSE)
           opt$timing <- tim
           opt$estimate <- opt$par
       } else {

@@ -417,7 +417,7 @@ if (length(dots)==0) {
   if (p>0) {
   if (no.opt==FALSE) {
       if (tolower(method)=="nr") {
-          tim <- system.time(opt <- lava::NR(beta,obj,control=control))
+          tim <- system.time(opt <- lava::NR(beta,obj,control=control),gcFirst=FALSE)
 	  opt$timing <- tim
 	  opt$estimate <- opt$par
       } else {
@@ -870,7 +870,7 @@ gradient <- apply(Dlogl,2,sum)+augmentation
 	  if (p>0) {
 	  if (no.opt==FALSE) {
 	      if (tolower(method)=="nr") {
-		  tim <- system.time(opt <- lava::NR(beta,obj,...))
+		  tim <- system.time(opt <- lava::NR(beta,obj,...),gcFirst=FALSE)
 		  opt$timing <- tim
 		  opt$estimate <- opt$par
 	      } else {
@@ -1112,7 +1112,7 @@ if (length(dots)==0) {
   if (p>0) {
   if (no.opt==FALSE) {
       if (tolower(method)=="nr") {
-	  tim <- system.time(opt <- lava::NR(beta,obj,control=control))
+	  tim <- system.time(opt <- lava::NR(beta,obj,control=control),gcFirst=FALSE)
 	  opt$timing <- tim
 	  opt$estimate <- opt$par
       } else {
@@ -3079,7 +3079,7 @@ hessian <- matrix(D2log,length(pp),length(pp))
   if (p>0) {
   if (no.opt==FALSE) {
       if (tolower(method)=="nr") {
-	  tim <- system.time(opt <- lava::NR(beta,obj,...))
+	  tim <- system.time(opt <- lava::NR(beta,obj,...),gcFirst=FALSE)
 	  opt$timing <- tim
 	  opt$estimate <- opt$par
       } else {

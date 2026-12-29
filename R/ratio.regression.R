@@ -225,7 +225,7 @@ hessian <- matrix(.Call("XXMatFULL",matrix(D2log,nrow=1),np,PACKAGE="mets")$XXf,
   opt <- NULL
   if (no.opt==FALSE) {
       if (tolower(method)=="nr") {
-	  tim <- system.time(opt <- lava::NR(beta,obj,control=control))
+	  tim <- system.time(opt <- lava::NR(beta,obj,control=control),gcFirst=FALSE)
 	  opt$timing <- tim
 	  opt$estimate <- opt$par
       } else {
@@ -331,7 +331,7 @@ hessian <- matrix(.Call("XXMatFULL",matrix(D2log,nrow=1),np,PACKAGE="mets")$XXf,
  if (type[1]!="I") {
   if (no.opt==FALSE) {
       if (tolower(method)=="nr") {
-	  tim <- system.time(opt <- lava::NR(coefI,obj,...))
+	  tim <- system.time(opt <- lava::NR(coefI,obj,...),gcFirst=FALSE)
 	  opt$timing <- tim
 	  opt$estimate <- opt$par
       } else {
