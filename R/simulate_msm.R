@@ -381,7 +381,7 @@ state_at <- function(d,times,K)
 #' cumhaz <- list("1->2"=base1, "1->3"=dr,
 #'                "2->1"=cbind(c(0,5110), c(0,25)),
 #'                "2->3"=scalecumhaz(dr,1.5))
-#' n <- 5000
+#' n <- 500
 #' x <- data.frame(id=1:n, z1=rbinom(n,1,0.5), z2=rnorm(n))
 #' rr <- cbind("1->2"=exp(0.5*x$z1), "1->3"=exp(0.3*x$z2),
 #'             "2->3"=exp(-0.4*x$z1+0.2*x$z2))
