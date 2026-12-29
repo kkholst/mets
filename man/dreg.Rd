@@ -20,25 +20,26 @@ dreg(
   special = NULL,
   equal = TRUE,
   test = 1,
-  ...
+  ...,
+  on.error = c("stop", "warn")
 )
 }
 \arguments{
 \item{data}{data frame}
 
-\item{y}{name of variable, or fomula, or names of variables on data frame.}
+\item{y}{formula, or names of response variables (wildcards such as "*.width" allowed)}
 
-\item{x}{name of variable, or fomula, or names of variables on data frame.}
+\item{x}{names of (or one-sided formula with) predictors, overrides those in y}
 
-\item{z}{name of variable, or fomula, or names of variables on data frame.}
+\item{z}{names of (or one-sided formula with) the variables otherwise given after |}
 
 \item{x.oneatatime}{x's one at a time}
 
-\item{x.base.names}{base covarirates}
+\item{x.base.names}{covariates included in all models}
 
-\item{z.arg}{what is Z, c("clever","base","group","condition"), clever decides based on type of Z, base means that Z is used as fixed baseline covaraites for all X, group means the analyses is done based on groups of Z, and condition means that Z specifies a condition on the data}
+\item{z.arg}{what is Z, c("clever","base","group","condition"), clever decides based on type of Z, base means that Z is used as fixed baseline covariates for all X, group means the analyses is done based on groups of Z, and condition means that Z specifies a condition on the data}
 
-\item{fun.}{function  lm is default}
+\item{fun.}{function, lm is default}
 
 \item{summary.}{summary to use}
 
@@ -55,105 +56,75 @@ dreg(
 \item{test}{development argument}
 
 \item{...}{Additional arguments for fun}
+
+\item{on.error}{"stop" (default), or "warn" to skip models that fail and continue with the rest}
+}
+\value{
+object of class dreg with elements reg and summary
 }
 \description{
-Regression for data frames with dutility call
+Fits one model for each combination of response, predictor and group.
+The fits are in the list \code{reg} and their summaries in the list
+\code{summary}, both named by model. The data is not stored in the calls of
+the fits, so \code{update} can not be used on them.
+Groups can be given with \code{by()}, either as a term on the right hand
+side or after |, as in \code{y~x|by(sex)} or \code{y~x+by(sex,age>50)}. A
+model is then fitted for each combination of the values, and other terms
+after | keep their meaning.
 }
 \examples{
-##'
 data(iris)
 dat <- iris
 drename(dat) <- ~.
-names(dat)
 set.seed(1)
 dat$time <- runif(nrow(dat))
-dat$time1 <- runif(nrow(dat))
 dat$status <- rbinom(nrow(dat),1,0.5)
-dat$S1 <- with(dat, Surv(time,status))
-dat$S2 <- with(dat, Surv(time1,status))
-dat$id <- 1:nrow(dat)
+dat$id <- rep(1:50,3)
 
-mm <- dreg(dat, "*.length"~"*.width"|I(species=="setosa" & status==1))
-mm <- dreg(dat, "*.length"~"*.width"|species+status)
-mm <- dreg(dat, "*.length"~"*.width"|species)
-mm <- dreg(dat, "*.length"~"*.width"|species+status,z.arg="group")
+## one lm for each combination of response and predictor
+mm <- dreg(dat, "*.length"~"*.width")
+mm
+coef(mm)
 
-\donttest{ ## Reduce Ex.Timings
-y <- "S*"~"*.width"
-xs <- dreg(dat, y, fun.=phreg)
-## xs <- dreg(dat, y, fun.=survdiff)
+## names of variables instead of a formula
+mm <- dreg(dat, "*.length", x="*.width", z="species")
 
-y <- "S*"~"*.width"
-xs <- dreg(dat, y, x.oneatatime=FALSE, fun.=phreg)
+## groups: by(), a factor after |, or z.arg="group"
+mm <- dreg(dat, sepal.length~"*.width"|by(species))
+mm <- dreg(dat, sepal.length~"*.width"|species)
+mm <- dreg(dat, sepal.length~"*.width"|species+status, z.arg="group")
 
-## under condition
-y <- S1~"*.width"|I(species=="setosa" & sepal.width>3)
-xs <- dreg(dat, y, z.arg="condition", fun.=phreg)
-xs <- dreg(dat, y, fun.=phreg)
+## by() also takes numeric variables and expressions
+mm <- dreg(dat, sepal.length~"*.width"+by(status,sepal.width>3))
 
-## under condition
-y <- S1~"*.width"|species=="setosa"
-xs <- dreg(dat, y, z.arg="condition", fun.=phreg)
-xs <- dreg(dat, y, fun.=phreg)
+## condition: use only part of the data, also combined with by()
+mm <- dreg(dat, sepal.length~"*.width"|I(sepal.width>3))
+mm <- dreg(dat, sepal.length~"*.width"|by(species)+I(status==1))
 
-## with baseline  after |
-y <- S1~"*.width"|sepal.length
-xs <- dreg(dat, y, fun.=phreg)
+## covariates included in all models
+mm <- dreg(dat, sepal.length~"*.width"|petal.length)
+mm <- dreg(dat, sepal.length~"*.width", x.base.names="petal.length")
 
-## by group by species, not working
-y <- S1~"*.width"|species
-ss <- split(dat, paste(dat$species, dat$status))
+## all predictors in the same model
+mm <- dreg(dat, sepal.length~"*.width", x.oneatatime=FALSE)
 
-xs <- dreg(dat, y, fun.=phreg)
+## other regression functions, extra arguments are passed on
+mm <- dreg(dat, status~"*.width", fun.=glm, family=binomial)
+mm <- dreg(dat, Surv(time,status)~"*.width"|cluster(id)+by(species), fun.=phreg)
+summary(mm)
 
-## species as base, species is factor so assumes that this is grouping
-y <- S1~"*.width"|species
-xs <- dreg(dat, y, z.arg="base", fun.=phreg)
-
-##  background var after | and then one of x's at at time
-y <- S1~"*.width"|status+"sepal*"
-xs <- dreg(dat, y, fun.=phreg)
-
-##  background var after | and then one of x's at at time
-##y <- S1~"*.width"|status+"sepal*"
-##xs <- dreg(dat, y, x.oneatatime=FALSE, fun.=phreg)
-##xs <- dreg(dat, y, fun.=phreg)
-
-##  background var after | and then one of x's at at time
-##y <- S1~"*.width"+factor(species)
-##xs <- dreg(dat, y, fun.=phreg)
-##xs <- dreg(dat, y, fun.=phreg, x.oneatatime=FALSE)
-
-y <- S1~"*.width"|factor(species)
-xs <- dreg(dat, y, z.arg="base", fun.=phreg)
-
-y <- S1~"*.width"|cluster(id)+factor(species)
-xs <- dreg(dat, y, z.arg="base", fun.=phreg)
-xs <- dreg(dat, y, z.arg="base", fun.=survival::coxph)
-
-## under condition with groups
-y <- S1~"*.width"|I(sepal.length>4)
-xs <- dreg(subset(dat, species=="setosa"), y,z.arg="group",fun.=phreg)
-
-## under condition with groups
-y <- S1~"*.width"+I(log(sepal.length))|I(sepal.length>4)
-xs <- dreg(subset(dat, species=="setosa"), y,z.arg="group",fun.=phreg)
-
-y <- S1~"*.width"+I(dcut(sepal.length))|I(sepal.length>4)
-xs <- dreg(subset(dat,species=="setosa"), y,z.arg="group",fun.=phreg)
-
-ff <- function(formula,data,...) {
- ss <- survfit(formula,data,...)
- kmplot(ss,...)
- return(ss)
-}
+## use the fitted models
+fit <- mm$reg[[1]]
+estimate(fit)
 
 if (interactive()) {
-dcut(dat) <- ~"*.width"
-y <- S1~"*.4"|I(sepal.length>4)
-par(mfrow=c(1, 2))
-xs <- dreg(dat, y, fun.=ff)
-}
+  ff <- function(formula,data,...) {
+    ss <- survfit(formula,data,...)
+    kmplot(ss,...)
+    return(ss)
+  }
+  par(mfrow=c(1,3))
+  mm <- dreg(dat, Surv(time,status)~by(species)+I(sepal.width>3), fun.=ff)
 }
 
 }
