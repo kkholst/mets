@@ -20,7 +20,10 @@ for \code{"pstate"}: \code{states}, \code{level}, \code{conf.type}, \code{ngrid}
 transition times, i.e. the exact step functions, or a regular grid of 1000 points if there are
 more transition times than that; a number gives a regular grid of that size), \code{ncol};
 for \code{"rmst"}: \code{states}, \code{level}, \code{ngrid}, \code{ci} (add pointwise limits,
-default \code{FALSE}), \code{col}, \code{lwd}, \code{legend}.}
+default \code{FALSE}), \code{col}, \code{lwd}, \code{legend}. For \code{"pstate"}, \code{"rmst"}
+and the strata plot, \code{polygon=TRUE} (default) shows the confidence limits as a shaded region
+(transparency \code{alpha}), as in the \pkg{mets} baseline plots; \code{polygon=FALSE} gives dashed
+limit curves; for \code{"pstate"} \code{ci=FALSE} omits the limits.}
 }
 \description{
 \describe{

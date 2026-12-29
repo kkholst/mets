@@ -4,7 +4,16 @@
 \alias{plot.aalen_johansen_strata}
 \title{Compare strata in a plot}
 \usage{
-\method{plot}{aalen_johansen_strata}(x, state = NULL, level = 0.95, ngrid = 40, col = NULL, ...)
+\method{plot}{aalen_johansen_strata}(
+  x,
+  state = NULL,
+  level = 0.95,
+  ngrid = 40,
+  col = NULL,
+  polygon = TRUE,
+  alpha = 0.2,
+  ...
+)
 }
 \arguments{
 \item{x}{an \code{aalen_johansen_strata} object.}
@@ -16,6 +25,10 @@
 \item{ngrid}{number of time points.}
 
 \item{col}{colours.}
+
+\item{polygon}{shaded confidence region (default) or dashed limits.}
+
+\item{alpha}{transparency of the shaded region.}
 
 \item{...}{unused.}
 }

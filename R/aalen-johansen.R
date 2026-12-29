@@ -909,7 +909,10 @@ print.aalen_johansen_strata <- function(x, ...) {
 #'   transition times, i.e. the exact step functions, or a regular grid of 1000 points if there are
 #'   more transition times than that; a number gives a regular grid of that size), \code{ncol};
 #'   for \code{"rmst"}: \code{states}, \code{level}, \code{ngrid}, \code{ci} (add pointwise limits,
-#'   default \code{FALSE}), \code{col}, \code{lwd}, \code{legend}.
+#'   default \code{FALSE}), \code{col}, \code{lwd}, \code{legend}. For \code{"pstate"}, \code{"rmst"}
+#'   and the strata plot, \code{polygon=TRUE} (default) shows the confidence limits as a shaded region
+#'   (transparency \code{alpha}), as in the \pkg{mets} baseline plots; \code{polygon=FALSE} gives dashed
+#'   limit curves; for \code{"pstate"} \code{ci=FALSE} omits the limits.
 #' @examples
 #' d <- simulate_illness_death(300, seed = 1)
 #' fit <- aalen_johansen(Event(tstart, tstop, status) ~ trans(from, to) + cluster(cluster), data = d)
@@ -1021,38 +1024,43 @@ plot.aalen_johansen <- function(x, type = c("model", "pstate", "stacked", "rmst"
   } else seq(0, H, length.out = ngrid)
 }
 
+#' Confidence band as shaded region (step shaped for step curves) or as two dashed lines
+#' @noRd
+.aj_band <- function(tt, lo, up, col, type = "s", polygon = TRUE, alpha = 0.25, lty = 2, lwd = 1) {
+  if (polygon) {
+    ok <- is.finite(lo) & is.finite(up); tt <- tt[ok]; lo <- lo[ok]; up <- up[ok]
+    if (!length(tt)) return(invisible())
+    if (type == "s" && length(tt) > 1) {        # step polygon: value at t_i holds up to t_{i+1}
+      n <- length(tt); xx <- c(tt[1], rep(tt[-1], each = 2))
+      ii <- c(rep(seq_len(n - 1), each = 2), n); lo <- lo[ii]; up <- up[ii]
+    } else xx <- tt
+    cc <- grDevices::col2rgb(col) / 255
+    polygon(c(xx, rev(xx)), c(lo, rev(up)), col = grDevices::rgb(cc[1], cc[2], cc[3], alpha), border = NA)
+  } else {
+    lines(tt, lo, type = type, lty = lty, col = col, lwd = lwd)
+    lines(tt, up, type = type, lty = lty, col = col, lwd = lwd)
+  }
+}
+
 #' @noRd
 .plot_pstate <- function(x, states = NULL, level = 0.95, conf.type = "cloglog", ngrid = NULL, ncol = NULL,
-                         col = "black", ...) {
+                         col = "black", ci = TRUE, polygon = TRUE, alpha = 0.25, ...) {
   H <- if (is.finite(x$tau)) x$tau else max(x$time)
   tt <- .aj_plot_times(x, H, ngrid)
-  ci <- pstate_at(x, tt, level, conf.type)
+  r <- pstate_at(x, tt, level, conf.type)
   if (is.null(states)) states <- x$states[colSums(x$counts) > 0 | x$q0 > 0]
   nc <- if (is.null(ncol)) ceiling(sqrt(length(states))) else ncol
   op <- par(mfrow = c(ceiling(length(states) / nc), nc), mar = c(4, 4, 2, 1)); on.exit(par(op))
   for (s in states) {
-    plot(tt, ci$est[, s], type = "s", ylim = c(0, max(ci$upper[, s], 0.05)), main = s,
-         xlab = "time", ylab = "P(0, t)", col = col, lwd = 2)
-    lines(tt, ci$lower[, s], type = "s", lty = 2, col = col); lines(tt, ci$upper[, s], type = "s", lty = 2, col = col)
+    plot(tt, r$est[, s], type = "n", ylim = c(0, max(if (ci) r$upper[, s] else r$est[, s], 0.05)), main = s,
+         xlab = "time", ylab = "P(0, t)")
+    if (ci) .aj_band(tt, r$lower[, s], r$upper[, s], col, "s", polygon, alpha)
+    lines(tt, r$est[, s], type = "s", col = col, lwd = 2)
   }
 }
 
 #' @noRd
-.plot_stacked <- function(x, col = NULL, xlab = "time", ylab = "P(0, t)", ...) {
-  xx <- c(0, x$time); P <- rbind(x$q0, x$pstate); S <- ncol(P); n <- length(xx)
-  cum <- t(apply(P, 1, cumsum))
-  if (is.null(col)) col <- .aj_cols(S)
-  tt <- rep(xx, each = 2)[-1]
-  plot(range(xx), c(0, 1), type = "n", xlab = xlab, ylab = ylab, ...)
-  for (s in S:1) {
-    yy <- rep(cum[, s], each = 2)[-(2 * n)]
-    polygon(c(tt, rev(tt)), c(yy, rep(0, length(yy))), col = col[s], border = NA)
-  }
-  legend("topright", colnames(P), fill = col, bty = "n")
-}
-
-#' @noRd
-.plot_rmst <- function(x, states = NULL, level = 0.95, ngrid = NULL, ci = FALSE, col = NULL, lwd = 2,
+.plot_rmst <- function(x, states = NULL, level = 0.95, ngrid = NULL, ci = FALSE, polygon = TRUE, alpha = 0.2, col = NULL, lwd = 2,
                        xlab = "time", ylab = "expected time in state up to t", legend = TRUE, ...) {
   H <- if (is.finite(x$tau)) x$tau else max(x$time)
   tt <- .aj_plot_times(x, H, ngrid)
@@ -1063,8 +1071,8 @@ plot.aalen_johansen <- function(x, type = c("model", "pstate", "stacked", "rmst"
   ymax <- max(if (ci) r$upper[, states] else r$est[, states])
   plot(range(tt), c(0, ymax), type = "n", xlab = xlab, ylab = ylab, ...)
   for (st in states) {
+    if (ci) .aj_band(tt, r$lower[, st], r$upper[, st], col[st], "l", polygon, alpha)
     lines(tt, r$est[, st], col = col[st], lwd = lwd)
-    if (ci) { lines(tt, r$lower[, st], lty = 2, col = col[st]); lines(tt, r$upper[, st], lty = 2, col = col[st]) }
   }
   if (legend) graphics::legend("topleft", states, col = col, lwd = lwd, bty = "n")
 }
@@ -1077,9 +1085,11 @@ plot.aalen_johansen <- function(x, type = c("model", "pstate", "stacked", "rmst"
 #' @param level confidence level.
 #' @param ngrid number of time points.
 #' @param col colours.
+#' @param polygon shaded confidence region (default) or dashed limits.
+#' @param alpha transparency of the shaded region.
 #' @param ... unused.
 #' @export
-plot.aalen_johansen_strata <- function(x, state = NULL, level = 0.95, ngrid = 40, col = NULL, ...) {
+plot.aalen_johansen_strata <- function(x, state = NULL, level = 0.95, ngrid = 40, col = NULL, polygon = TRUE, alpha = 0.2, ...) {
   f1 <- x$fits[[1]]; if (is.null(state)) state <- tail(f1$states, 1)
   H <- max(vapply(x$fits, function(f) if (is.finite(f$tau)) f$tau else max(f$time), 0))
   tt <- seq(0, H, length.out = ngrid)
@@ -1088,9 +1098,7 @@ plot.aalen_johansen_strata <- function(x, state = NULL, level = 0.95, ngrid = 40
   ymax <- max(vapply(ci, function(z) max(z$upper[, state]), 0))
   plot(range(tt), c(0, ymax), type = "n", xlab = "time", ylab = paste0("P(0, t) in ", state))
   for (k in seq_along(ci)) {
-    cc <- col2rgb(col[k]) / 255
-    polygon(c(tt, rev(tt)), c(ci[[k]]$lower[, state], rev(ci[[k]]$upper[, state])),
-            col = rgb(cc[1], cc[2], cc[3], 0.2), border = NA)
+    .aj_band(tt, ci[[k]]$lower[, state], ci[[k]]$upper[, state], col[k], "s", polygon, alpha)
     lines(tt, ci[[k]]$est[, state], type = "s", col = col[k], lwd = 2)
   }
   legend("topleft", names(x$fits), col = col, lty = 1, lwd = 2, bty = "n")

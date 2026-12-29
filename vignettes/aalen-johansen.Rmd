@@ -1,7 +1,7 @@
 ---
 title: "Aalen-Johansen estimation with robust variance for multistate models"
 author: "mets"
-date: "2026-12-27"
+date: "2026-12-29"
 output:
   rmarkdown::html_vignette:
     toc: true
@@ -253,9 +253,9 @@ plot(fit, type = "pstate")     # P(0,t) with robust pointwise intervals
 
 ``` r
 plot(fit, type = "stacked")
+#> Error in `.plot_stacked()`:
+#> ! could not find function ".plot_stacked"
 ```
-
-![](figure/aalen-johansen-plot-stacked-1.png)
 
 
 ``` r
