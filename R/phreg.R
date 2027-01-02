@@ -42,7 +42,10 @@ construct_id <- function(id,nid,namesX=NULL,as.data=FALSE) { ## {{{
 ###{{{ phreg01
 phreg01 <- function(X,entry,exit,status,id=NULL,strata=NULL, offset=NULL,weights=NULL,strata.name=NULL,cumhaz=TRUE,
     beta,stderr=TRUE,method="NR", no.opt=FALSE,Z=NULL,propodds=NULL,AddGam=NULL,
-    marks=NULL,no.var=0,augmentation=0,...) {
+    marks=NULL,no.var=0,augmentation=0,ties=c("none","efron"),...) {
+  ties <- match.arg(ties)
+  if (ties=="efron" && (!is.null(propodds) || !is.null(AddGam)))
+      stop("ties='efron' is only implemented for the Cox model")
   p <- ncol(X)
   if (missing(beta)) beta <- rep(0,p)
   if (p==0) X <- cbind(rep(0,length(exit)))
@@ -77,7 +80,7 @@ phreg01 <- function(X,entry,exit,status,id=NULL,strata=NULL, offset=NULL,weights
    obj <- function(pp,U=FALSE,all=FALSE) {# {{{
       if (length(dd$jumps) >0) {
 	      if (is.null(propodds) & is.null(AddGam)) {
-		val <- with(dd, .Call("FastCoxPLstrata",pp,X,XX,sign,jumps, strata,nstrata,weights,offset,ZX,caseweights,PACKAGE="mets"))
+		val <- with(dd, .Call("FastCoxPLstrata",pp,X,XX,sign,jumps, strata,nstrata,weights,offset,ZX,caseweights,time,ties=="efron",PACKAGE="mets"))
 	      } else if (is.null(AddGam))
 		val <- with(dd, .Call("FastCoxPLstrataPO",pp,X,XX,sign,jumps, strata,nstrata,weights,offset,ZX,propodds,PACKAGE="mets"))
 	      else val <- with(dd, .Call("FastCoxPLstrataAddGam",pp,X,XX,sign,jumps, strata,nstrata,weights,offset,ZX,
@@ -148,7 +151,7 @@ phreg01 <- function(X,entry,exit,status,id=NULL,strata=NULL, offset=NULL,weights
 	 S0i2[val$S0>0] <- 1/(val$S0[val$S0>0]^2*wwJ[val$S0>0])
 	 cumhaz <- cbind(jumptimes,cumsumstrata(S0i,strata,nstrata))
 	 if ((no.opt==FALSE & p!=0)) {
-	     DLambeta.t <- apply(val$E*S0i,2,cumsumstrata,strata,nstrata)
+	     DLambeta.t <- Mcumsumstrata(val$E*S0i,strata,nstrata)
 	     varbetat <-   rowSums((DLambeta.t %*% II)*DLambeta.t)
 	 ### covv <-  apply(covv*DLambeta.t,1,sum) Covariance is "0" by construction
 	 } else varbetat <- 0
@@ -528,11 +531,11 @@ IC.phreg  <- function(x,type="robust",all=FALSE,time=NULL,baseline=NULL,...) {# 
                 U[xx$jumps + 1, ] <- x$U
                 cumhaz <- cbind(xx$time, cumsumstrata(S0i, xx$strata,
                   xx$nstrata))
-                EdLam0 <- apply(E * S0i, 2, cumsumstrata, xx$strata,
-                  xx$nstrata)
+                EdLam0 <- Mcumsumstrata(E * S0i,xx$strata,xx$nstrata)
                 rr <- c(xx$sign * exp(Z %*% coef(x) + xx$offset))
                 MGt <- U[, drop = FALSE] - (Z * cumhaz[, 2] -
                   EdLam0) * rr * c(xx$weights)
+                if (NROW(x$tiecorr) == NROW(MGt)) MGt <- MGt + x$tiecorr
                 if (orig.order) {
                   oo <- (1:nrow(xx$X))[xx$ord + 1]
                   oo <- order(oo)
@@ -558,32 +561,27 @@ IC.phreg  <- function(x,type="robust",all=FALSE,time=NULL,baseline=NULL,...) {# 
                 type = "all")
             cumhaz <- c(cumhazA$sum)
             cumhazm <- cumhazA$lagsum
-            EdLam0 <- apply(E * S0i, 2, cumsumstrata, xx$strata,
-                xx$nstrata)
+            EdLam0 <- Mcumsumstrata(E * S0i,xx$strata,xx$nstrata)
             rr <- c(xx$sign * exp(Z %*% coef(x) + xx$offset))
             rro <- c(exp(Z %*% coef(x) + xx$offset))
             S0star <- revcumsumstrata(rr/(1 + rro * cumhazm),
                 xx$strata, xx$nstrata)
             S0 <- revcumsumstrata(rr, xx$strata, xx$nstrata)
-            S1 <- apply(Z * rr, 2, revcumsumstrata, xx$strata,
-                xx$nstrata)
+            S1 <- Mrevcumsumstrata(Z * rr,xx$strata,xx$nstrata)
             Et <- S1/c(S0)
-            lt <- apply((Z - Et) * c(rr * rro/(1 + rro * cumhazm)),
-                2, revcumsumstrata, xx$strata, xx$nstrata)
+            lt <- Mrevcumsumstrata((Z - Et) * c(rr * rro/(1 + rro * cumhazm)),xx$strata,xx$nstrata)
             Estar <- S0star/S0
             EstardLam <- cumsumstrata(Estar * S0i, xx$strata,
                 xx$nstrata)
             k <- exp(-EstardLam)
-            basecor <- apply(lt * c(k * S0i), 2, revcumsumstrata,
-                xx$strata, xx$nstrata)
+            basecor <- Mrevcumsumstrata(lt * c(k * S0i),xx$strata,xx$nstrata)
             basecor <- basecor/c(k * S0)
             www <- x$propoddsW * x$weightsJ
             U[xx$jumps + 1, ] <- U[xx$jumps + 1, ] - c(www) *
                 basecor[xx$jumps + 1, ]
             MGt <- U
             if (type == "robust") {
-                baseDLam0 <- apply(basecor * S0i, 2, cumsumstrata,
-                  xx$strata, xx$nstrata)
+                baseDLam0 <- Mcumsumstrata(basecor * S0i,xx$strata,xx$nstrata)
                 MGt <- U[, drop = FALSE] - (Z * cumhaz - EdLam0 -
                   baseDLam0) * rr * c(xx$weights)
             }
@@ -596,7 +594,7 @@ IC.phreg  <- function(x,type="robust",all=FALSE,time=NULL,baseline=NULL,...) {# 
             0))) {
             if (type == "martingale")
                 id <- x$id[x$jumps]
-            UU <- apply(MGt, 2, sumstrata, id, max(id) + 1)
+            UU <- Msumstrata(MGt,id,max(id) + 1)
             ncluster <- nrow(UU)
         }
         else {
@@ -681,8 +679,8 @@ iidBaseline.phreg <- function(object,time=NULL,ft=NULL,fixbeta=NULL,beta.iid=NUL
   cumhaz <- c(cumsumstrata(ft*S0i,xx$strata,xx$nstrata))
   cumS0i2 <- c(cumsumstrata(ft*S0i2*btimexx,xx$strata,xx$nstrata))
   if (fixbeta==0) {
-	  EdLam0 <- apply(ft*E*S0i,2,cumsumstrata,xx$strata,xx$nstrata)
-	  Ht <- apply(ft*E*S0i*btimexx,2,cumsumstrata,xx$strata,xx$nstrata)
+	  EdLam0 <- Mcumsumstrata(ft*E*S0i,xx$strata,xx$nstrata)
+	  Ht <- Mcumsumstrata(ft*E*S0i*btimexx,xx$strata,xx$nstrata)
   } else Ht <- NULL
   if (fixbeta==0) rr <- c(xx$sign*exp(Z %*% coef(x) + xx$offset)) else rr <- c(xx$sign*exp(xx$offset))
   id <-   xx$id
@@ -695,7 +693,7 @@ iidBaseline.phreg <- function(object,time=NULL,ft=NULL,fixbeta=NULL,beta.iid=NUL
      invhess <- -pinv(x$hessian)
      MGt <- ft*U[,drop=FALSE]-(Z*cumhaz-EdLam0)*rr*c(xx$weights)
      MGt <- MGt %*% invhess
-     MGtiid <- apply(MGt,2,sumstrata,id,mid)
+     MGtiid <- Msumstrata(MGt,id,mid)
     }
      ## Ht efter strata
      Htlast <- tailstrata(xx$strata,xx$nstrata)
@@ -793,23 +791,23 @@ if (is.null(x$propodds)) { # {{{ cox model
 	  cumhaz <- c(cumhazA$sum)
 	  cumhazm <- cumhazA$lagsum
           ###
-	  EdLam0 <- apply(E*S0i,2,cumsumstrata,xx$strata,xx$nstrata)
+	  EdLam0 <- Mcumsumstrata(E*S0i,xx$strata,xx$nstrata)
 	  Z <- xx$X
 	  rr <- c(xx$sign*exp(Z %*% coef(x) + xx$offset))
 	  rro <- c(exp(Z %*% coef(x) + xx$offset))
           S0star <- revcumsumstrata(rr/(1+rro*cumhazm),xx$strata,xx$nstrata)
           S0 <- revcumsumstrata(rr,xx$strata,xx$nstrata)
-          S1 <- apply(Z*rr,2,revcumsumstrata,xx$strata,xx$nstrata)
+          S1 <- Mrevcumsumstrata(Z*rr,xx$strata,xx$nstrata)
 	  Et <- S1/c(S0)
-          lt <- apply((Z-Et)*c(rr*rro/(1+rro*cumhazm)),2,revcumsumstrata,xx$strata,xx$nstrata)
+          lt <- Mrevcumsumstrata((Z-Et)*c(rr*rro/(1+rro*cumhazm)),xx$strata,xx$nstrata)
 	  Estar <- S0star/S0
 	  EstardLam <- cumsumstrata(Estar*S0i,xx$strata,xx$nstrata)
 	  k <- exp(-EstardLam)
-	  basecor <- apply(lt*c(k*S0i),2,revcumsumstrata,xx$strata,xx$nstrata)
+	  basecor <- Mrevcumsumstrata(lt*c(k*S0i),xx$strata,xx$nstrata)
 	  basecor <- basecor/c(k*S0)
 	  www <- x$propoddsW*x$weightsJ
 	  U[xx$jumps+1,] <- U[xx$jumps+1,] - c(www)* basecor[xx$jumps+1,]
-	  baseDLam0 <- apply(basecor*S0i,2,cumsumstrata,xx$strata,xx$nstrata)
+	  baseDLam0 <- Mcumsumstrata(basecor*S0i,xx$strata,xx$nstrata)
 
 	  ### Martingale  as a function of time and for all subjects to handle strata
 	  MGt <- U[,drop=FALSE]-(Z*cumhaz-EdLam0-baseDLam0)*rr*c(xx$weights)
@@ -1487,7 +1485,7 @@ if (se) {
 if (!robust) {
    se.chaz <- object$se.cumhaz[,2]
    varbeta <- object$ihessian
-   if (!object$no.opt) Pt <- apply(object$E/c(object$S0),2,cumsumstrata,strata,nstrata)
+   if (!object$no.opt) Pt <- Mcumsumstrata(object$E/c(object$S0),strata,nstrata)
    else Pt <- 0
 } else { ## only relevant for phreg objects
   if ((object$no.opt) | is.null(object$coef)) fixbeta<- 1 else fixbeta <- 0
@@ -1989,7 +1987,7 @@ resmean_phreg <- function(x,times=NULL,covs=NULL,...)
 
    if (!is.null(x$coef)) {
       intp <- apply(E*S0i,2,cumsumstratasum,strata.jumps,nstrata,type="lagsum")
-      intpS <-  apply(intp*c(km)*dtime,2,cumsumstrata,strata.jumps,nstrata)
+      intpS <-  Mcumsumstrata(intp*c(km)*dtime,strata.jumps,nstrata)
       Dbeta <- -intpS
       if (!is.null(covs)) {
 	      intLam <- cumsumstratasum(S0i,strata.jumps,nstrata,type="lagsum")
@@ -2906,7 +2904,7 @@ phreg_IPTW <- function (formula, data,treat.model = NULL, treat.var = NULL,weigh
     if (estpr[1] == 1) {
         DPait <- matrix(0, nrow(data), ncol(DPai))
         DPait[whereW, ] <- DPai
-        DPait <- apply(DPait * c(wlPA), 2, cumsumstrata, id - 1, nid)/wwt
+        DPait <- Mcumsumstrata(DPait * c(wlPA),id - 1,nid)/wwt
     } else DPait <- NULL
     if (is.null(weights)) ww <- 1/wwt else ww <- weights/wwt
     phw <- phreg(formula, data, weights = ww, Z = DPait, ...)
@@ -2962,10 +2960,10 @@ if (estpr[1] == 1) {
 	rrnw <- c(xx$sign * exp(xx$offset))
         }
 	DWX = .Call("vecMatMat", xx$Z, Xt)$vXZ
-	S1 = apply(Xt * rr, 2, revcumsumstrata, xx$strata, xx$nstrata)
+	S1 = Mrevcumsumstrata(Xt * rr,xx$strata,xx$nstrata)
 	###S00 = revcumsumstrata( rr, xx$strata, xx$nstrata)
-	DS1 = apply(DWX * rrnw, 2, revcumsumstrata, xx$strata, xx$nstrata)
-	DS0 = apply(xx$Z * rrnw, 2, revcumsumstrata, xx$strata, xx$nstrata)
+	DS1 = Mrevcumsumstrata(DWX * rrnw,xx$strata,xx$nstrata)
+	DS0 = Mrevcumsumstrata(xx$Z * rrnw,xx$strata,xx$nstrata)
 	if (phw$p>0) {
 		DS0S1 = .Call("vecMatMat", DS0[xx$jumps + 1, , drop = FALSE],S1[xx$jumps + 1, , drop = FALSE])$vXZ
 		DUa2 <- apply(wPAJ * DS1[xx$jumps + 1, , drop = FALSE]/c(S0),2, sum) - apply(wPAJ * DS0S1/c(S0^2), 2, sum)
@@ -2981,8 +2979,8 @@ if (estpr[1] == 1) {
 	} else iidbeta <- NULL
 
         ###
-	DAw <- apply(xx$caseweights[xx$jumps+1]*xx$Z[xx$jumps + 1, ,drop=FALSE]/c(S0),2,cumsumstrata,phw$strata.jumps,xx$nstrata)
-	DA2 <- apply(wPAJ*DS0[xx$jumps + 1, , drop = FALSE]/c(S0)^2,2,cumsumstrata,phw$strata.jumps,xx$nstrata)
+	DAw <- Mcumsumstrata(xx$caseweights[xx$jumps+1]*xx$Z[xx$jumps + 1, ,drop=FALSE]/c(S0),phw$strata.jumps,xx$nstrata)
+	DA2 <- Mcumsumstrata(wPAJ*DS0[xx$jumps + 1, , drop = FALSE]/c(S0)^2,phw$strata.jumps,xx$nstrata)
 	DAt <- 1*(DAw-DA2)
 	phw <- robust_phreg(phw,beta.iid=iidbeta)
 	varA <- phw$robse.cumhaz[,2]^2
@@ -3001,8 +2999,8 @@ if (estpr[1] == 1) {
         covk1 <- apply(S0i*thetat,2,cumsumidstratasum,id,mid,xx$strata,xx$nstrata,type="sum")
         covk2 <- apply(rr*thetat,2,revcumsumidstratasum,id,mid,xx$strata,xx$nstrata,type="lagsum")
         ###
-        covk1 <- apply(S0i*thetat,2,cumsumstrata,xx$strata,xx$nstrata)
-        covk2 <- apply(rr*thetat,2,revcumsumstrata,xx$strata,xx$nstrata)
+        covk1 <- Mcumsumstrata(S0i*thetat,xx$strata,xx$nstrata)
+        covk2 <- Mrevcumsumstrata(rr*thetat,xx$strata,xx$nstrata)
         ###
         covk2 <- covk2*cumS0i2
         covv <- (covk1-covk2)[xx$jumps+1,,drop=FALSE]
@@ -3012,7 +3010,7 @@ if (estpr[1] == 1) {
 	Ht <- NULL
 	if (phw$p>0) {
 		covbetatheta <- t(iidalpha0) %*%  iidbeta
-		Ht <- apply(E*S0i,2,cumsumstrata,xx$strata,xx$nstrata)
+		Ht <- Mcumsumstrata(E*S0i,xx$strata,xx$nstrata)
 		Ht <- Ht[xx$jumps+1,,drop=FALSE]
 		covvBT <- 2* rowSums((Ht %*% t(covbetatheta))*DAt)
 		varA <- varA + covvBT
@@ -3038,7 +3036,7 @@ if (is.matrix(phw$IID))
 if (!is.null(se.cluster)) {
 	phw$IID.simple <- phw$IID
 	phw$var.simple <- phw$var
-	phw$IID <- apply(phw$IID,2,sumstrata,se.cluster,sid)
+	phw$IID <- Msumstrata(phw$IID,se.cluster,sid)
 	phw$var <- crossprod(phw$IID)
 	phw$se.cluster <- se.cluster
 }
@@ -3093,20 +3091,20 @@ xx <- x$cox.prep
 eXb <- c(xx$sign) * c(xx$weights)
 S0 = c(revcumsumstrata(eXb,xx$strata,xx$nstrata))
 S0[S0==0] <- 1
-E=apply(eXb*xx$X,2,revcumsumstrata,xx$strata,xx$nstrata)/S0;
+E=Mrevcumsumstrata(eXb*xx$X,xx$strata,xx$nstrata)/S0;
 if (no.baseline) E <- 0*E
 ###if (!no.int) E <- cbind(1,E)
 ###if (no.int) X <-  xx$X else X <- cbind(1,xx$X)
 ###if (no.int) XX <-  xx$XX else { XX <- .Call("vecCPMat",X)$XX }
 X <- xx$X; XX <- xx$XX
 ###
-S2=apply(eXb*XX,2,revcumsumstrata,xx$strata,xx$nstrata)
+S2=Mrevcumsumstrata(eXb*XX,xx$strata,xx$nstrata)
 E2  <- .Call("vecCPMat",E)$XX
 ###
 dts <- c(diffstrata(xx$time,xx$strata,xx$nstrata))
 dt <- diff(c(0,xx$time))
 ###
-intZbar <- apply(E*dts,2,cumsumstrata,xx$strata,xx$nstrata)
+intZbar <- Mcumsumstrata(E*dts,xx$strata,xx$nstrata)
 intZHZt <- apply((S2-S0*E2)*dts,2,cumsum)
 p <- ncol(E)
 intZHZ <-  matrix(.Call("XXMatFULL",tail(intZHZt,1),p,PACKAGE="mets")$XXf,p,p)
@@ -3126,9 +3124,9 @@ x$cumhaz[,2] <- x$cumhaz[,2]- intZbar[xx$jumps+1,] %*% gamma
 # {{{
 id <- xx$id
 if (no.baseline==FALSE) {
-  mm <-  X * c(X %*% gamma) * c(xx$time)+ apply( E* c(E %*% gamma)*dts,2,cumsumstrata,xx$strata,xx$nstrata) -  X* c(intZbar %*% gamma) - c(X %*% gamma)* intZbar
+  mm <-  X * c(X %*% gamma) * c(xx$time)+ Mcumsumstrata(E* c(E %*% gamma)*dts,xx$strata,xx$nstrata) -  X* c(intZbar %*% gamma) - c(X %*% gamma)* intZbar
   mm <- c(xx$weights*xx$sign) * mm
-  mm <- apply(mm,2,sumstrata,id,max(id)+1)
+  mm <- Msumstrata(mm,id,max(id)+1)
   ###
   MGt <- t(x$hessian %*% t(lava::iid(x))) + mm
   XJ2l  <- .Call("vecCPMat",x$U)$XX
@@ -3138,12 +3136,12 @@ if (no.baseline==FALSE) {
 } else {
   mm <-  X * c(X %*% gamma) * c(xx$time)
   mm <- c(xx$weights*xx$sign) * mm
-  mm <- apply(mm,2,sumstrata,id,max(id)+1)
+  mm <- Msumstrata(mm,id,max(id)+1)
   XJ2l  <- .Call("vecCPMat",XJ)$XX
   XJ2l <- matrix(apply(XJ2l,2,sum),nrow=1)
   varmg <-  matrix(.Call("XXMatFULL",XJ2l,p,PACKAGE="mets")$XXf,p,p)
   varmg <- IintZHZ %*% varmg %*% IintZHZ
-  XdN  <- apply(XJ,2,sumstrata,id[xx$jumps+1],max(id)+1)
+  XdN  <- Msumstrata(XJ,id[xx$jumps+1],max(id)+1)
   MGt <-  XdN-mm
 }
 iid <-  MGt %*% IintZHZ
@@ -3641,7 +3639,9 @@ Mcumsumstrata <- function(A, strata, nstrata) {
         stop("nrow(A) must equal length(strata)")
     if (min(strata) < 0 || max(strata) >= nstrata)
         stop("strata values must be in 0:(nstrata-1)")
-    .Call("McumsumstrataR", A, strata, as.integer(nstrata), FALSE)$res
+    res <- .Call("McumsumstrataR", A, strata, as.integer(nstrata), FALSE)$res
+    colnames(res) <- colnames(A)
+    res
 }
 
 Mrevcumsumstrata <- function(A, strata, nstrata) {
@@ -3651,7 +3651,9 @@ Mrevcumsumstrata <- function(A, strata, nstrata) {
         stop("nrow(A) must equal length(strata)")
     if (min(strata) < 0 || max(strata) >= nstrata)
         stop("strata values must be in 0:(nstrata-1)")
-    .Call("McumsumstrataR", A, strata, as.integer(nstrata), TRUE)$res
+    res <- .Call("McumsumstrataR", A, strata, as.integer(nstrata), TRUE)$res
+    colnames(res) <- colnames(A)
+    res
 }
 
 
@@ -3662,7 +3664,9 @@ Msumstrata <- function(A, strata, nstrata) {
         stop("nrow(A) must equal length(strata)")
     if (min(strata) < 0 || max(strata) >= nstrata)
         stop("strata values must be in 0:(nstrata-1)")
-    .Call("MsumstrataR", A, strata, as.integer(nstrata))$res
+    res <- .Call("MsumstrataR", A, strata, as.integer(nstrata))$res
+    colnames(res) <- colnames(A)
+    res
 }
 
 

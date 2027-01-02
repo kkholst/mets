@@ -719,7 +719,94 @@ RcppExport SEXP GcjumpsR(SEXP iGc,SEXP istatus,SEXP istrata2,SEXP instrata2,SEXP
 	return(rres);
 }/*}}}*/
 
-// [[Rcpp::export(name="S0FGN")]] 
+// Efron version of S0_FGRN: all rows at a time point enter the risk set, and the
+// l-th of d tied events (w>0) removes l/d of the tied sum. Tied events are of the
+// cause of interest, so they carry no censoring weight.
+RcppExport SEXP S0_FGRNefron(SEXP ia,SEXP itype2,SEXP istatus,SEXP istrata,SEXP instrata,SEXP istrata2,SEXP instrata2,SEXP iGcjumps,SEXP itime,SEXP iw) {/*{{{*/
+	BEGIN_RCPP
+	colvec a = Rcpp::as<colvec>(ia);
+	colvec time = Rcpp::as<colvec>(itime);
+	colvec w = Rcpp::as<colvec>(iw);
+	IntegerVector status(istatus), type2(itype2), strata(istrata), strata2(istrata2);
+	unsigned nstrata = Rcpp::as<int>(instrata);
+	unsigned nstrata2 = Rcpp::as<int>(instrata2);
+	mat Gc = Rcpp::as<mat>(iGcjumps);
+	unsigned n = a.n_rows;
+	arma::vec S0 = arma::zeros<arma::vec>(Gc.n_rows);
+	mat sums(nstrata,nstrata2+1); sums.zeros();
+	int jump = Gc.n_rows-1;
+
+	unsigned b = n;                          // block of equal times is [lo,b)
+	while (b>0) {
+		unsigned lo = b-1;
+		while (lo>0 && time(lo-1)==time(b-1)) lo--;
+		vec D(nstrata); D.zeros();
+		uvec d(nstrata); d.zeros();
+		for (unsigned i=lo; i<b; i++) {
+			int ss=strata(i);
+			sums(ss,type2(i)*(strata2(i)+1)) += a(i);
+			if (status(i)>0 && w(i)>0) { D(ss)+=a(i); d(ss)++; }
+		}
+		uvec left = d;
+		for (unsigned i=b; i-->lo; ) {
+			if (status(i)<=0) continue;
+			int ss=strata(i);
+			double val=sums(ss,0);
+			for (unsigned k=1;k<nstrata2+1; k++) val+=Gc(jump,k-1)*sums(ss,k);
+			if (w(i)>0) { left(ss)--; val -= D(ss)*left(ss)/d(ss); }
+			S0(jump)=val;
+			jump--;
+		}
+		b = lo;
+	}
+	return(Rcpp::List::create(Rcpp::Named("S0")=S0));
+	END_RCPP
+}/*}}}*/
+
+// q_c(s) of the censoring term in IIDrecreg, in one pass over the sorted rows.
+// A competing record adds its whole tail (own censoring and baseline stratum),
+// and each later jump in baseline stratum k removes the part used up, using G_c
+// of the censoring stratum c the record belongs to. Cost O(n*p + jumps*nC*p).
+// split=1 keeps one column for each baseline stratum (p=1, for the baselines).
+RcppExport SEXP censqR(SEXP iX,SEXP iE,SEXP ih,SEXP ia,SEXP itail,SEXP icstrata,SEXP inC,SEXP istrata,SEXP inS,SEXP iG,SEXP isplit) {/*{{{*/
+	BEGIN_RCPP
+	mat X = Rcpp::as<mat>(iX), E = Rcpp::as<mat>(iE), tail = Rcpp::as<mat>(itail);
+	colvec h = Rcpp::as<colvec>(ih), a = Rcpp::as<colvec>(ia), G = Rcpp::as<colvec>(iG);
+	IntegerVector cs(icstrata), ks(istrata);
+	unsigned nC = Rcpp::as<int>(inC), nS = Rcpp::as<int>(inS), n = X.n_rows, p = X.n_cols;
+	bool split = Rcpp::as<bool>(isplit);
+
+	mat R(nC,nS); R.zeros();               // active competing weights by (c,k)
+	cube Xs(nC,nS,p); Xs.zeros();          // and weighted covariates
+	mat Q(nC, split ? nS : p); Q.zeros();
+	vec Gc = ones<vec>(nC);
+	mat res(n,Q.n_cols); res.zeros();
+
+	for (unsigned i=0; i<n; i++) {
+		unsigned c = cs[i], k = ks[i];
+		Gc(c) = G(i);
+		if (h(i)!=0) {
+			for (unsigned g=0; g<nC; g++) {
+				if (R(g,k)==0) continue;
+				for (unsigned j=0; j<p; j++)
+					Q(g, split ? k : j) -= Gc(g)*h(i)*(Xs(g,k,j)-R(g,k)*E(i,j));
+			}
+		}
+		if (a(i)!=0) {
+			R(c,k) += a(i);
+			if (std::abs(R(c,k))<1e-12) R(c,k) = 0;
+			for (unsigned j=0; j<p; j++) {
+				Xs(c,k,j) = (R(c,k)==0) ? 0.0 : Xs(c,k,j)+a(i)*X(i,j);
+				Q(c, split ? k : j) += a(i)*tail(i,j);
+			}
+		}
+		res.row(i) = Q.row(c);
+	}
+	return Rcpp::wrap(res);
+	END_RCPP
+}/*}}}*/
+
+// [[Rcpp::export(name="S0FGN")]]
 RcppExport SEXP S0_FGRN(SEXP ia,SEXP itype2,SEXP istatus,SEXP istrata,SEXP instrata,SEXP istrata2,SEXP instrata2,SEXP iGcjumps) {/*{{{*/
 	colvec a = Rcpp::as<colvec>(ia);
 //	colvec Gc = Rcpp::as<colvec>(iGc);
@@ -1611,6 +1698,78 @@ mat xxMatFULL(mat XX,int p)
 }/*}}}*/
 
 
+// Efron handling of tied event times. Rows are sorted by time (all strata
+// interleaved), with one row per jump. S0, E=S1/S0 and XX2=S2/S0 are changed in
+// place for the event rows. eXb is signed (negative for entry rows) and includes
+// weights. wbar is the mean score weight of the tied events. resid and tiecorr
+// make the individual score terms invariant to the order of the tied rows.
+static void efronTies(const colvec &time, const IntegerVector &strata, int nstrata,
+		const uvec &Jumps, const colvec &eXb, const mat &X, const mat &XX,
+		const colvec &w, colvec &S0, mat &E, mat &XX2,
+		colvec &wbar, mat &resid, mat &tiecorr) {/*{{{*/
+	unsigned n = X.n_rows, p = X.n_cols;
+	uvec isjump(n); isjump.zeros();
+	isjump.elem(Jumps).ones();
+	colvec R0(nstrata); R0.zeros();          // risk set sums
+	mat R1(nstrata,p); R1.zeros();
+	mat R2(nstrata,XX.n_cols); R2.zeros();
+	std::vector<std::vector<unsigned> > tied(nstrata);
+
+	unsigned b = n;                          // block of equal times is [a,b)
+	while (b>0) {
+		unsigned a = b-1;
+		while (a>0 && time(a-1)==time(b-1)) a--;
+		for (unsigned i=a; i<b; i++) {
+			int s = strata[i];
+			R0(s) += eXb(i);
+			R1.row(s) += eXb(i)*X.row(i);
+			R2.row(s) += eXb(i)*XX.row(i);
+			if (isjump(i) && w(i)>0) tied[s].push_back(i);
+		}
+		for (unsigned i=a; i<b; i++) {
+			int s = strata[i];
+			if (!isjump(i)) continue;
+			if (w(i)<=0) {           // zero weight event: plain risk set
+				S0(i) = R0(s); E.row(i) = R1.row(s)/R0(s); XX2.row(i) = R2.row(s)/R0(s);
+				wbar(i) = 0; resid.row(i) = X.row(i)-E.row(i);
+			}
+		}
+		for (int s=0; s<nstrata; s++) {
+			unsigned d = tied[s].size();
+			if (d==0) continue;
+			double D0=0, wm=0;
+			rowvec D1(p); D1.zeros();
+			rowvec D2(XX.n_cols); D2.zeros();
+			for (unsigned i : tied[s]) {
+				D0 += eXb(i); D1 += eXb(i)*X.row(i); D2 += eXb(i)*XX.row(i);
+				wm += w(i)/d;
+			}
+			rowvec Ebar(p); Ebar.zeros();
+			for (unsigned l=0; l<d; l++) {
+				unsigned i = tied[s][l];
+				double f = double(l)/d;
+				S0(i) = R0(s)-f*D0;
+				E.row(i) = (R1.row(s)-f*D1)/S0(i);
+				XX2.row(i) = (R2.row(s)-f*D2)/S0(i);
+				wbar(i) = wm;
+				Ebar += E.row(i)/d;
+			}
+			for (unsigned pos=0; pos<d; pos++) {
+				unsigned i = tied[s][pos];
+				resid.row(i) = X.row(i)-Ebar;
+				// cumulated baseline at row i only holds jumps 0..pos
+				for (unsigned m=0; m<d; m++) {
+					unsigned j = tied[s][m];
+					double k = (m>pos ? 1.0 : 0.0) - double(m)/d;
+					tiecorr.row(i) -= eXb(i)*k*(wbar(j)/S0(j))*(X.row(i)-E.row(j));
+				}
+			}
+			tied[s].clear();
+		}
+		b = a;
+	}
+}/*}}}*/
+
 RcppExport SEXP FastCoxPLstrata(SEXP betaSEXP,/*{{{*/
 		SEXP XSEXP,
 		SEXP XXSEXP,
@@ -1621,7 +1780,9 @@ RcppExport SEXP FastCoxPLstrata(SEXP betaSEXP,/*{{{*/
 		SEXP weightsSEXP,
 		SEXP offsetsSEXP,
 		SEXP ZXSEXP,
-		SEXP caseweightsSEXP) {
+		SEXP caseweightsSEXP,
+		SEXP timeSEXP,
+		SEXP efronSEXP) {
 	BEGIN_RCPP
 	colvec beta = Rcpp::as<colvec>(betaSEXP);
 	mat X = Rcpp::as<mat>(XSEXP);
@@ -1646,6 +1807,20 @@ RcppExport SEXP FastCoxPLstrata(SEXP betaSEXP,/*{{{*/
 	colvec S0 = revcumsumstrata(eXb,strata,nstrata);
 	mat E=revcumsumstrataMatCols(X,eXb,S0,strata,nstrata);
 
+	mat XX2=revcumsumstrataMatCols(XX,eXb,S0,strata,nstrata);
+
+	bool efron = Rcpp::as<bool>(efronSEXP);
+	colvec wbar;
+	mat resid, tiecorr;
+	if (efron) {
+		colvec time = Rcpp::as<colvec>(timeSEXP);
+		colvec w = caseweights%weights;
+		wbar = w;
+		resid.zeros(X.n_rows,p);
+		tiecorr.zeros(X.n_rows,p);
+		efronTies(time,strata,nstrata,Jumps,eXb,X,XX,w,S0,E,XX2,wbar,resid,tiecorr);
+	}
+
 	E = E.rows(Jumps);
 	mat E2=vecmatCP(E); 
 //	mat E2(E.n_rows, E.n_cols*E.n_cols); // Calculate E' E at each time-point
@@ -1653,8 +1828,6 @@ RcppExport SEXP FastCoxPLstrata(SEXP betaSEXP,/*{{{*/
 //		rowvec Xi = E.row(i);
 //		E2.row(i) = vectorise(Xi.t()*Xi,1);
 //	}
-
-	mat XX2=revcumsumstrataMatCols(XX,eXb,S0,strata,nstrata);
 
 	mat ZX2 = ZX;
 	if (ZX.n_rows==X.n_rows) {
@@ -1673,6 +1846,16 @@ RcppExport SEXP FastCoxPLstrata(SEXP betaSEXP,/*{{{*/
 	// mat grad2= vecmatrow(caseweightsJ%weightsJ,grad); // score  with weights
 	mat grad2 = grad.each_col() % (caseweightsJ%weightsJ);
 	vec val2 = caseweightsJ%weightsJ%val;             // Partial log-likelihood with weights
+	if (efron) { // the denominator terms carry the mean weight of the tied events
+		colvec wJ = caseweightsJ%weightsJ;
+		colvec wbarJ = wbar.elem(Jumps);
+		// X - mean E over the tied events; sums to sum(wJ%X) - sum(wbar%E)
+		grad2 = resid.rows(Jumps);
+		grad2.each_col() %= wJ;
+		val2 = wJ%Xb.elem(Jumps) - wbarJ%log(S0);
+		S02 = S0/wbarJ;
+		S02.replace(datum::inf, 0);
+	}
 
 	mat hesst = -(XX2-E2);               // hessian contributions in jump times
 //	mat hess  = reshape(sum(hesst),p,p);
@@ -1684,6 +1867,7 @@ RcppExport SEXP FastCoxPLstrata(SEXP betaSEXP,/*{{{*/
 
 	// mat hesst2 = vecmatrow(caseweightsJ%weightsJ,hesst); // hessian over time with weights
 	mat hesst2 = hesst.each_col() % (caseweightsJ%weightsJ); // hessian over time with weights
+	if (efron) hesst2 = hesst.each_col() % colvec(wbar.elem(Jumps));
 //	mat hess2 = reshape(sum(hesst2),p,p);  // hessian with weights
 	mat hess2  = lower2fullXX(sum(hesst2),p);
 
@@ -1705,7 +1889,8 @@ RcppExport SEXP FastCoxPLstrata(SEXP betaSEXP,/*{{{*/
 				Rcpp::Named("S0")=S02,
 				Rcpp::Named("ZXeXb")=ZX2,
 				Rcpp::Named("weightsJ")=weightsJ,
-				Rcpp::Named("caseweightsJ")=caseweightsJ
+				Rcpp::Named("caseweightsJ")=caseweightsJ,
+				Rcpp::Named("tiecorr")=tiecorr
 				));
 	END_RCPP
 }/*}}}*/
@@ -1958,7 +2143,6 @@ RcppExport SEXP FastCoxPLstrataAddGam(SEXP betaSEXP,
 	END_RCPP
 }/*}}}*/
 
-
 RcppExport SEXP Matdoubleindex(SEXP im,SEXP irow,SEXP icols,SEXP ilength,SEXP iassign,SEXP ixvec ) {/*{{{*/
 	mat m = Rcpp::as<mat>(im);
 	IntegerVector rows(irow);
@@ -1995,7 +2179,6 @@ mat CubeVecC(mat XX, vec beta,int dim1) {/*{{{*/
 	return(XXbeta);
 }/*}}}*/
 
-
 RcppExport SEXP CubeVec(SEXP XXSEXP, SEXP betaSEXP,SEXP iinv)
 {/*{{{*/
 	BEGIN_RCPP
@@ -2020,8 +2203,6 @@ RcppExport SEXP CubeVec(SEXP XXSEXP, SEXP betaSEXP,SEXP iinv)
 	return(Rcpp::List::create(Rcpp::Named("XXbeta")=XXbeta,Rcpp::Named("iXX")=iXXbeta));
 	END_RCPP
 }/*}}}*/
-
-
 
 RcppExport SEXP CubeMat(SEXP XXSEXP,SEXP XSEXP)
 {/*{{{*/
@@ -2078,7 +2259,6 @@ RcppExport SEXP CubeMattime(SEXP XSEXP,SEXP XXSEXP,SEXP irX,SEXP icX,SEXP irXX,S
 	END_RCPP
 }/*}}}*/
 
-
 mat  vecmatmat(mat a,mat b)
 {/*{{{*/
 	unsigned n = b.n_rows;
@@ -2096,8 +2276,6 @@ mat  vecmatmat(mat a,mat b)
 	return(res);
 } /*}}}*/
 
-
-
 RcppExport SEXP  vecCPMat(SEXP iX) { //
 	BEGIN_RCPP/*{{{*/
 
@@ -2106,8 +2284,6 @@ RcppExport SEXP  vecCPMat(SEXP iX) { //
 	return(Rcpp::List::create(Rcpp::Named("XX")=res));
 	END_RCPP
 } /*}}}*/
-
-
 
 RcppExport SEXP  vecMatMat(SEXP iX,SEXP iZ) { //
 	BEGIN_RCPP/*{{{*/
@@ -2443,8 +2619,6 @@ RcppExport SEXP DLambetaDFGR(SEXP iweights,SEXP iS0,SEXP icause,SEXP iE,SEXP iXi
 	return(rres);
 }
 /*}}}*/
-
-
 
 
 RcppExport SEXP MsumstrataR(SEXP iA, SEXP istrata, SEXP instrata) {/*{{{*/

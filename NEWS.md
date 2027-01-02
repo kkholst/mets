@@ -1,9 +1,11 @@
 # mets 1.3.13
-  - aalen-johansen for multistate models with robust standard errors `aalen_johansen`,
+  - Aalen-Johansen for multistate models with robust standard errors `aalen_johansen`,
   - simulations for multistate models `sim_msm` `sim_msm_phreg`
+  - variance correction for strata case for `cifregFG` `recreg`
+  - efron tie breaker for `phreg` `cifreg` `recreg`
 
 # mets 1.3.12
-  - cross validated brier score for binreg objects `brier_binreg`
+  - cross validated Brier score for binreg objects `brier_binreg`
 
 # mets 1.3.11
   - `IC` method for `binregATE`

@@ -177,14 +177,54 @@ cl <- match.call()
 	return(res)
 } ## }}}
 
+## Efron ties: censoring risk sets, with events and deaths preceding censorings
+censblocks <- function(T,start,cens,cstrata) { ## {{{
+  lapply(split(seq_along(T),cstrata), function(ii) {
+    s <- sort(unique(T[ii][cens[ii]]))
+    d <- tabulate(match(T[ii][cens[ii]],s),length(s))
+    Y <- (length(ii)-findInterval(s,sort(T[ii]))) -
+         (length(ii)-findInterval(s,sort(start[ii]),left.open=TRUE)) + d
+    list(s=s,d=d,Y=Y,G=c(1,cumprod(1-d/Y)))
+  })
+} ## }}}
+
+## 1/(Y-j) for the j-th of the tied censoring rows, so their product is (Y-d)/Y
+censrows <- function(blocks,time,cstrata) { ## {{{
+  res <- numeric(length(time))
+  ## position among the rows with the same censoring strata and time
+  o <- order(cstrata,time)
+  new <- c(TRUE,diff(cstrata[o])!=0 | diff(time[o])!=0)[seq_along(o)]
+  j <- numeric(length(time))
+  j[o] <- seq_along(o)-which(new)[cumsum(new)]
+  for (g in names(blocks)) {
+    ii <- which(cstrata==as.numeric(g))
+    res[ii] <- 1/(blocks[[g]]$Y[match(time[ii],blocks[[g]]$s)]-j[ii])
+  }
+  res
+} ## }}}
+
+## G_c(t-)
+Gcminus <- function(block,t) block$G[findInterval(t,block$s,left.open=TRUE)+1]
+
+## one record for each subject: start and end of follow-up, censored, censoring strata
+censsubjects <- function(id,entry,exit,censored,cstrata) { ## {{{
+  o <- order(id,exit)
+  first <- o[!duplicated(id[o])]
+  last <- o[!duplicated(id[o],fromLast=TRUE)]
+  list(start=entry[first],T=exit[last],cens=censored[last],cstrata=cstrata[first])
+} ## }}}
+
 recregN01 <- function(data,X,entry,exit,status,id=NULL,strata=NULL,offset=NULL,weights=NULL,
 		      strata.name=NULL,beta,stderr=1,method="NR",no.opt=FALSE,propodds=NULL,zero.remove=1,
 		      case.weights=NULL,cause=1,death.code=2,cens.code=0,Gc=NULL,cens.model=~+1,augmentation=NULL,augment.cond=FALSE,
 		      cox.prep=TRUE,wcomp=NULL,augmentC=NULL,augment.model=NULL,adm.cens.time=NULL,ftime.augment=NULL,twostage=FALSE,
-		      timedir.score=FALSE,cvfold=NULL,min.risk=10,
+		      timedir.score=FALSE,cvfold=NULL,min.risk=10,ties=c("none","efron"),
 		      ...) { ## {{{
 	## augment.model is the old name of augmentC
 	if (is.null(augmentC)) augmentC <- augment.model
+	ties <- match.arg(ties)
+	if (ties=="efron" && (!is.null(propodds) || !is.null(augmentC) || !is.null(Gc) || !is.null(adm.cens.time) || twostage))
+		stop("ties='efron' is not implemented with propodds, augmentC, Gc, adm.cens.time or twostage")
 	p <- ncol(X)  # setting up weights, strata, beta and so forth before the action starts
 	if (missing(beta)) beta <- rep(0,p)
 	if (p==0) X <- cbind(rep(0,length(exit)))
@@ -302,6 +342,18 @@ recregN01 <- function(data,X,entry,exit,status,id=NULL,strata=NULL,offset=NULL,w
 		cens.strata <- rep(0,length(exit))
 	} ## }}}
 
+	efron <- ties=="efron"
+	if (efron) {
+		if (length(whereC)>0 && cens.model$p>0) stop("ties='efron' needs a censoring model with strata only")
+		subj <- censsubjects(id,entry,exit,status %in% cens.code,c(cens.strata))
+		blocks <- censblocks(subj$T,subj$start,subj$cens,subj$cstrata)
+		Stime <- rep(1,length(exit))
+		for (g in names(blocks)) {
+			ii <- which(c(cens.strata)==as.numeric(g))
+			Stime[ii] <- Gcminus(blocks[[g]],exit[ii])
+		}
+	}
+
 	Zcall <- cbind(status,cens.strata,Stime,strata,strata,1) ## to keep track of status and Censoring strata
 
 	trunc <- TRUE
@@ -385,6 +437,7 @@ recregN01 <- function(data,X,entry,exit,status,id=NULL,strata=NULL,offset=NULL,w
 		S0rrr <- revcumsumstrata(rr0,strataCxx2,nCstrata)
 		S0iC[jumpsC] <- 1/S0rrr[jumpsC]
 		S0iC2[jumpsC] <- 1/S0rrr[jumpsC]^2
+		if (efron) S0iC[jumpsC] <- censrows(blocks,xx2$time[jumpsC],strataCxx2[jumpsC])
                 ## Gc(t) computed  along all times of combined data-set: data + [D,\infty]
 		## not lag because it is lagged later in GcjumpsR 
                 Gcxx2 <- exp(cumsumstratasum(log(1 - S0iC), strataCxx2, nCstrata)$sum)
@@ -407,10 +460,12 @@ recregN01 <- function(data,X,entry,exit,status,id=NULL,strata=NULL,offset=NULL,w
 
 		rr2 <- c(xx2$sign*exp(xx2$X %*% pp + xx2$offset)*xx2$weights)
 		rr2now <- c(xx2$sign*exp(xx2$X %*% pp + xx2$offset))
-		S0oo <-   .Call("_mets_S0_FGRN",rr2,typexx2-1,c(xx2$status),xx2$strata,xx2$nstrata,strataCxx2,nCstrata,Gts)$S0
 		f  <-  function(x) {
-			ll <-   .Call("_mets_S0_FGRN",x,typexx2-1,c(xx2$status),xx2$strata,xx2$nstrata,strataCxx2,nCstrata,Gts)$S0
+			if (efron) .Call("S0_FGRNefron",x,typexx2-1,c(xx2$status),xx2$strata,xx2$nstrata,strataCxx2,nCstrata,Gts,
+					 xx2$time,c(xx2$weights*xx2$caseweights),PACKAGE="mets")$S0
+			else .Call("_mets_S0_FGRN",x,typexx2-1,c(xx2$status),xx2$strata,xx2$nstrata,strataCxx2,nCstrata,Gts)$S0
 		}
+		S0oo <- f(rr2)
 
 		S1oo  <- apply(xx2$X*rr2,2,f)
 		S2oo  <- apply(xx2$XX*rr2,2,f)
@@ -435,6 +490,21 @@ recregN01 <- function(data,X,entry,exit,status,id=NULL,strata=NULL,offset=NULL,w
 		}
 
 		Ut <- caseweightsJ*weightsJ*U
+		wbar <- caseweightsJ*weightsJ
+		if (efron) { ## mean weight and mean E over tied events, order invariant
+			## group number of each event row: same strata and time
+			o <- order(strataJ,jumptimes)
+			tie <- integer(length(o))
+			tie[o] <- cumsum(c(TRUE,diff(strataJ[o])!=0 | diff(jumptimes[o])!=0))
+			pos <- wbar>0
+			npos <- pmax(c(rowsum(1*pos,tie)),1e-300)
+			m <- function(x) (c(rowsum(x*pos,tie))/npos)[tie]
+			wbar <- ifelse(pos,m(wbar),0)
+			Ebar <- E
+			for (j in seq_len(ncol(E))) Ebar[,j] <- m(E[,j])
+			Ut <- caseweightsJ*weightsJ*(Xj-Ebar)
+			ploglik <- log(rr2now)*weightsJ*caseweightsJ - log(S0)*wbar
+		}
 		## E^2, as n x (pxp)
 		Et2 <-  .Call("vecCPMat",E,PACKAGE="mets")$XX
 		S2S0 <-  S2/S0
@@ -451,7 +521,7 @@ recregN01 <- function(data,X,entry,exit,status,id=NULL,strata=NULL,offset=NULL,w
 		}
 
 		U  <- apply(Ut,2,sum)
-		DUt <- caseweightsJ*weightsJ*DUt
+		DUt <- (if (efron) wbar else caseweightsJ*weightsJ)*DUt
 		if (timedir.score) DUt <- caseweightsJ*DUt
 		DU <- -apply(DUt,2,sum)
 		np <- length(pp)
@@ -464,7 +534,7 @@ recregN01 <- function(data,X,entry,exit,status,id=NULL,strata=NULL,offset=NULL,w
 		out <- list(ploglik=ploglik,gradient=U,hessian=-DU,cox.prep=xx2,
 			    hessiantime=DUt,weightsJ=weightsJ,caseweightsJ=caseweightsJ,
 			    jumptimes=jumptimes,strata=strataJ,nstrata=nstrata,S0s=S0,
-			    time=jumptimes,S0=S0/(caseweightsJ*weightsJ),S2S0=S2S0,E=E,U=Ut,X=Xj,Gjumps=Gjumps)
+			    time=jumptimes,S0=S0/(if (efron) ifelse(wbar>0,wbar,Inf) else caseweightsJ*weightsJ),ties=ties,S2S0=S2S0,E=E,U=Ut,X=Xj,Gjumps=Gjumps)
 
 		nn <- length(xx2$time)
 		if (all)
@@ -503,6 +573,7 @@ recregN01 <- function(data,X,entry,exit,status,id=NULL,strata=NULL,offset=NULL,w
 		iH <- - tryCatch(pinv(opt$hessian),error=function(e) matrix(0,nrow(opt$hessian),ncol(opt$hessian)) )
 		opt$ihessian <- iH
 		opt$no.opt <- FALSE
+		if (efron) { opt$blocks <- blocks; opt$subj <- subj }
 		dd <- IIDrecreg(xx2,opt,cause=cause,cens.code=cens.code,death.code=death.code,adm.cens=adm.cens.time) 
 
 		Uiid <-  dd$beta.iid.naive 
@@ -522,9 +593,9 @@ recregN01 <- function(data,X,entry,exit,status,id=NULL,strata=NULL,offset=NULL,w
 			{
 				strata  <- c(strata); Sign <- c(Sign)
 				###	Ej <- Ej[jumps,,drop=FALSE]; Ej <- Ej
-				ZE <- apply(Z*Sign,2,revcumsumstrata,strata,nstrata)[jumps,,drop=FALSE]; 
+				ZE <- Mrevcumsumstrata(Z*Sign,strata,nstrata)[jumps,,drop=FALSE]; 
 				XZ  <- .Call("vecMatMat",X,Z)$vXZ;  
-				XZ <- apply(XZ*Sign,2,revcumsumstrata,strata,nstrata)[jumps,,drop=FALSE]; 
+				XZ <- Mrevcumsumstrata(XZ*Sign,strata,nstrata)[jumps,,drop=FALSE]; 
 				EXZ  <- .Call("vecMatMat",Ej,ZE)$vXZ;  
 				out <- XZ-EXZ
 				return(out)
@@ -548,7 +619,7 @@ recregN01 <- function(data,X,entry,exit,status,id=NULL,strata=NULL,offset=NULL,w
 			#
 
 			XXA <- xx2$Z[,-(1:6),drop=FALSE]
-			EXXA <- apply(XXA*c(rr0),2,revcumsumstrata,strataCxx2,nCstrata)
+			EXXA <- Mrevcumsumstrata(XXA*c(rr0),strataCxx2,nCstrata)
 			EA <- EXXA[jumpsC,,drop=FALSE]/S0rrr[jumpsC]
 			UA <- (XXA[jumpsC,,drop=FALSE]-EA)
 
@@ -557,7 +628,7 @@ recregN01 <- function(data,X,entry,exit,status,id=NULL,strata=NULL,offset=NULL,w
 			pXXA <- ncol(XXA)
 			E2A <- .Call("vecCPMat",EA,PACKAGE="mets")$XX
 			XX2A <- .Call("vecCPMat",XXA,PACKAGE="mets")$XX
-			S2A <- apply(XX2A*c(rr0),2,revcumsumstrata,strataCxx2,nCstrata)
+			S2A <- Mrevcumsumstrata(XX2A*c(rr0),strataCxx2,nCstrata)
 			###
 			hessiant <- -(S2A[jumpsC,,drop=FALSE]/S0c-E2A)
 			hesst <- .Call("XXMatFULL",hessiant,pXXA,PACKAGE="mets")$XXf
@@ -565,7 +636,7 @@ recregN01 <- function(data,X,entry,exit,status,id=NULL,strata=NULL,offset=NULL,w
 			### X fra GL + tail-death 
 			rr <- c(exp(xx2$X %*% beta.s+ xx2$offset)*xx2$weights)*(typexx2==1)
 			Zrr <- xx2$X*rr
-			ZEdN <- apply(dd$Ut,2,revcumsumstrata,xx2$id,nid)
+			ZEdN <- Mrevcumsumstrata(dd$Ut,xx2$id,nid)
 
 			covXsZ <-   CovZXstrata(XXA,EA,Zrr,rr0,strataCxx2,nCstrata,jumpsC) 
 			covXsrr <-  CovZXstrata(XXA,EA,as.matrix(rr,ncol=1),rr0,strataCxx2,nCstrata,jumpsC) 
@@ -616,9 +687,9 @@ recregN01 <- function(data,X,entry,exit,status,id=NULL,strata=NULL,offset=NULL,w
 					ink <- foldr==k
 					sgk <- rr0*(!ink)
 					S0k <- c(revcumsumstrata(sgk,strataCxx2,nCstrata))[jumpsC]
-					S1k <- apply(XXA*sgk,2,revcumsumstrata,strataCxx2,nCstrata)[jumpsC,,drop=FALSE]
+					S1k <- Mrevcumsumstrata(XXA*sgk,strataCxx2,nCstrata)[jumpsC,,drop=FALSE]
 					Ek <- S1k/S0k; Ek[!is.finite(Ek)] <- 0
-					S2k <- apply(XX2A*sgk,2,revcumsumstrata,strataCxx2,nCstrata)[jumpsC,iP,drop=FALSE]
+					S2k <- Mrevcumsumstrata(XX2A*sgk,strataCxx2,nCstrata)[jumpsC,iP,drop=FALSE]
 					Pk <- S2k-S1k[,a1P,drop=FALSE]*S1k[,a2P,drop=FALSE]/S0k
 					c1 <- CovZXstrata(XXA,Ek,Us1,sgk,strataCxx2,nCstrata,jumpsC)
 					cZ <- CovZXstrata(XXA,Ek,Zrr,sgk,strataCxx2,nCstrata,jumpsC)
@@ -635,23 +706,23 @@ recregN01 <- function(data,X,entry,exit,status,id=NULL,strata=NULL,offset=NULL,w
 					## compensator for subjects in fold k
 					gE <- matrix(0,nrx,p); gt <- matrix(0,nrx,pXXA*p)
 					gE[jumpsC,] <- tg(g,EA); gt[jumpsC,] <- g
-					gEdL <- apply(gE*S0iF,2,cumsumstrata,strataCxx2,nCstrata)
-					gdL  <- apply(gt*S0iF,2,cumsumstrata,strataCxx2,nCstrata)
+					gEdL <- Mcumsumstrata(gE*S0iF,strataCxx2,nCstrata)
+					gdL  <- Mcumsumstrata(gt*S0iF,strataCxx2,nCstrata)
 					Xg <- .Call("CubeMattime",gdL,XXA,pXXA,p,pXXA,1,0,1,0,PACKAGE="mets")$XXX
 					comp[ink,] <- (Xg-gEdL)[ink,,drop=FALSE]
 					## h(s)=sum_k gamma_k(s)^T sum_{j in k} Y_j(s) (e_j-ebar(s)), for estimation of Lambda_c
 					sk <- rr0*ink
 					S0w <- c(revcumsumstrata(sk,strataCxx2,nCstrata))[jumpsC]
-					S1w <- apply(XXA*sk,2,revcumsumstrata,strataCxx2,nCstrata)[jumpsC,,drop=FALSE]
+					S1w <- Mrevcumsumstrata(XXA*sk,strataCxx2,nCstrata)[jumpsC,,drop=FALSE]
 					hw[jumpsC,] <- hw[jumpsC,,drop=FALSE]+tg(g,S1w-EA*S0w)
 				}
 				Utk <- matrix(0,nrx,p); Utk[jumpsC,] <- augmentt
 				MGCk <- Utk-comp*c(rr0)
-				hwdLam0 <- apply(hw*S0iF*S0iF,2,cumsumstrata,strataCxx2,nCstrata)
+				hwdLam0 <- Mcumsumstrata(hw*S0iF*S0iF,strataCxx2,nCstrata)
 				MGw <- (hw*S0iF-hwdLam0)*c(rr0)
 				## full martingale sum, the compensators do not sum to zero when gamma differs between folds
 				augment.times <- -apply(MGCk,2,sum)
-				MGCttiid.cf <- apply(MGCk-MGw,2,sumstrata,xx2$id,nid)
+				MGCttiid.cf <- Msumstrata(MGCk-MGw,xx2$id,nid)
 			}# }}}
 
 			###
@@ -688,9 +759,9 @@ recregN01 <- function(data,X,entry,exit,status,id=NULL,strata=NULL,offset=NULL,w
 				E[jumpsC,] <- EA; 
 				U[jumpsC,] <- ftime*UA/c(Gcj)
 				cumhaz <- cumsumstrata(S0iG,strataCxx2,nCstrata)
-				EdLam0 <- apply(E*S0iG,2,cumsumstrata,strataCxx2,nCstrata)
+				EdLam0 <- Mcumsumstrata(E*S0iG,strataCxx2,nCstrata)
 				MGCt <- U[,drop=FALSE]-(XXA*c(cumhaz)-EdLam0)*c(rr0)
-				MGCtiid <- apply(MGCt,2,sumstrata,xx2$id,nid)
+				MGCtiid <- Msumstrata(MGCt,xx2$id,nid)
 				iid.augment <-  (MGCtiid %*% t(gamma)) %*% iH
 
 				if (is.null(foldC)) {
@@ -699,13 +770,13 @@ recregN01 <- function(data,X,entry,exit,status,id=NULL,strata=NULL,offset=NULL,w
 					gammatt  <-    matrix(0,nrow(XXA),pXXA*p)
 					gammasE[jumpsC,] <- gammasEs
 					gammatt[jumpsC,] <- gammat
-					gammaEsdLam0 <- apply(gammasE*S0i,2,cumsumstrata,strataCxx2,nCstrata)
-					gammadLam0 <-   apply(gammatt*S0i,2,cumsumstrata,strataCxx2,nCstrata)
+					gammaEsdLam0 <- Mcumsumstrata(gammasE*S0i,strataCxx2,nCstrata)
+					gammadLam0 <-   Mcumsumstrata(gammatt*S0i,strataCxx2,nCstrata)
 					XgammadLam0 <- .Call("CubeMattime",gammadLam0,XXA,pXXA,p,pXXA,1,0,1,0,PACKAGE="mets")$XXX
 					Ut <- Et <- matrix(0,nrow(XXA),p)
 					Ut[jumpsC,] <- augmentt
 					MGCtt <- Ut[,drop=FALSE]-(XgammadLam0-gammaEsdLam0)*c(rr0)
-					MGCttiid <- apply(MGCtt,2,sumstrata,xx2$id,nid)
+					MGCttiid <- Msumstrata(MGCtt,xx2$id,nid)
 				} else MGCttiid <- MGCttiid.cf
 				iid.augment.times <-  MGCttiid %*% iH
 				Uiid.augment <- Uiid-iid.augment
@@ -753,7 +824,7 @@ recregN01 <- function(data,X,entry,exit,status,id=NULL,strata=NULL,offset=NULL,w
 
 	## SE of estimator ignoring some censoring terms
 	if (no.opt==FALSE & p!=0) {
-		DLambeta.t <- apply(opt$E/c(opt$S0),2,cumsumstrata,strata,nstrata)
+		DLambeta.t <- Mcumsumstrata(opt$E/c(opt$S0),strata,nstrata)
 		varbetat <-   rowSums((DLambeta.t %*% iH)*DLambeta.t)
 		### covariance is 0 for cox model
 		### covv <-  apply(covv*DLambeta.t,1,sum) Covariance is "0" by construction
@@ -795,7 +866,7 @@ recregN01 <- function(data,X,entry,exit,status,id=NULL,strata=NULL,offset=NULL,w
 		    iid.augment=Uiid.augment,iid.augment.times=Uiid.augment.times,
 		    condX.augment=condX.augment,iid.augX=iid.augX,var.augX=var.augX,var.noaugX=var.noaugX,
 		    gamma=gamma, gamma.times=gammat, time.gammat=time.gammat,ftime.gamma=ftime.gamma,Gcj=Gcj,
-		    adm.cens.time=adm.cens.time,cens.weights=Stime,cvfold=foldC
+		    adm.cens.time=adm.cens.time,cens.weights=Stime,cvfold=foldC,ties=ties
 		    )
 
 	if (cox.prep) out <- c(out,list(cox.prep=xx2))
@@ -804,8 +875,58 @@ recregN01 <- function(data,X,entry,exit,status,id=NULL,strata=NULL,offset=NULL,w
 	return(out)
 } ## }}}
 
+## the cumulated baseline at a tied event row only holds the jumps up to that row
+efroncorr <- function(xx2,x,jumps,rrw) { ## {{{
+  res <- matrix(0,nrow(xx2$X),ncol(x$E))
+  h <- 1/x$S0
+  ## groups of tied events: same strata and time
+  o <- which(c(h)>0)
+  o <- o[order(c(x$strata)[o],c(x$jumptimes)[o])]
+  grp <- cumsum(c(TRUE,diff(c(x$strata)[o])!=0 | diff(c(x$jumptimes)[o])!=0)[seq_along(o)])
+  tied <- tabulate(grp)[grp]>1
+  for (ii in split(o[tied],grp[tied])) {
+    d <- length(ii)
+    for (p in seq_len(d)) {
+      row <- jumps[ii[p]]
+      k <- h[ii]*((seq_len(d)>p)-(seq_len(d)-1)/d)
+      res[row,] <- -rrw[row]*(sum(k)*xx2$X[row,]-colSums(k*x$E[ii,,drop=FALSE]))
+    }
+  }
+  res
+} ## }}}
+
+## censoring term int q_c/(Y_c-d_c) dM_i^c, summed over the baseline strata
+censterm <- function(xx2,x,q2,blocks,mid) { ## {{{
+  p <- ncol(q2)
+  res <- matrix(0,mid+1,p)
+  ## follow-up of each subject (ids 0,...,mid) from the original data
+  id <- seq_len(mid+1); T <- x$subj$T; cens <- x$subj$cens; cstr <- x$subj$cstrata; start <- x$subj$start
+  for (g in names(blocks)) {
+    b <- blocks[[g]]
+    ns <- length(b$s)
+    if (ns==0) next
+    ## q(s) after all records at time s in this censoring stratum
+    rows <- which(xx2$Z[,2]==as.numeric(g))
+    q <- q2[rows[findInterval(b$s,xx2$time[rows])],,drop=FALSE]
+    u <- q/ifelse(b$Y>b$d,b$Y-b$d,Inf)
+    A <- rbind(0,apply(u*(b$d/b$Y),2,cumsum))
+    A <- matrix(A,ns+1,p)
+    ii <- which(cstr==as.numeric(g))
+    ## censored subjects are at risk at T, subjects ending with an event or death are not
+    nT <- ifelse(cens[ii],findInterval(T[ii],b$s),findInterval(T[ii],b$s,left.open=TRUE))
+    n0 <- findInterval(start[ii],b$s)
+    val <- -(A[nT+1,,drop=FALSE]-A[n0+1,,drop=FALSE])
+    ci <- which(cens[ii])
+    val[ci,] <- val[ci,]+u[match(T[ii][ci],b$s),,drop=FALSE]
+    res[ii,] <- val
+  }
+  res
+} ## }}}
+
 IIDrecreg <- function(coxprep,x,time=NULL,cause=1,cens.code=0,death.code=2,fixbeta=NULL,beta.iid=NULL,adm.cens=NULL,tminus=FALSE)
 { ## {{{
+	efron <- identical(x$ties,"efron")
+	if (efron && !is.null(time)) stop("influence functions of the baseline are not implemented for ties='efron'")
 	if (is.null(fixbeta)) 
 	if ((x$no.opt) | is.null(x$coef)) fixbeta<- 1 else fixbeta <- 0
 
@@ -837,6 +958,10 @@ IIDrecreg <- function(coxprep,x,time=NULL,cause=1,cens.code=0,death.code=2,fixbe
 			S0iC[jumpsC] <- 1/S0rrr[jumpsC]
 			S0iC2[jumpsC] <- 1/S0rrr[jumpsC]^2
 		}
+		if (efron) {
+			blocks <- x$blocks
+			S0iC[jumpsC] <- censrows(blocks,exit[jumpsC],strataCxx2[jumpsC])
+		}
 		## Gc(t) computed  along all times of combined data-set: data + [D,\infty] 
 		Gcxx2 <- exp(cumsumstrata(log(1-S0iC),strataCxx2,nCstrata))
 		Gstart <- rep(1,nCstrata)
@@ -854,7 +979,7 @@ IIDrecreg <- function(coxprep,x,time=NULL,cause=1,cens.code=0,death.code=2,fixbe
 		U <- E <- matrix(0,nrow(Z),p)
 		E[jumps,] <- x$E
 		U[jumps,] <- x$U
-		EdLam0 <- apply(E*S0i,2,cumsumstrata,xx2$strata,xx2$nstrata)
+		EdLam0 <- Mcumsumstrata(E*S0i,xx2$strata,xx2$nstrata)
 	} else U <- NULL
 	cumhazA <- cumsumstratasum(S0i,xx2$strata,xx2$nstrata,type="all")
 	cumhaz <- c(cumhazA$sum)
@@ -864,7 +989,7 @@ IIDrecreg <- function(coxprep,x,time=NULL,cause=1,cens.code=0,death.code=2,fixbe
 
 	if (fixbeta==0) {
 		rr <- c(xx2$sign*exp(Z %*% x$coef + xx2$offset))
-		Ht <- apply(E*S0i*btimexx,2,cumsumstrata,xx2$strata,xx2$nstrata); 
+		Ht <- Mcumsumstrata(E*S0i*btimexx,xx2$strata,xx2$nstrata); 
 	} else { Ht <- NULL; rr <- c(xx2$sign*exp(xx2$offset)) }
 	rrw <- rr*c(xx2$weights)
 
@@ -872,7 +997,8 @@ IIDrecreg <- function(coxprep,x,time=NULL,cause=1,cens.code=0,death.code=2,fixbe
 	if ( (!is.null(beta.iid)) | fixbeta==0) {
 		### Martingale  as a function of time and for all subjects to handle strata
 		MGt <- U[,drop=FALSE]-(Z*cumhaz-EdLam0)*rrw*(typexx2==1)
-		UU <- apply(MGt,2,sumstrata,xx2$id,mid+1)
+		if (efron) MGt <- MGt + efroncorr(xx2,x,jumps,rrw)
+		UU <- Msumstrata(MGt,xx2$id,mid+1)
 	} else UU <- 0
 
 	if (!is.null(time)) {
@@ -899,7 +1025,7 @@ IIDrecreg <- function(coxprep,x,time=NULL,cause=1,cens.code=0,death.code=2,fixbe
 
            if ( ((!is.null(beta.iid)) | fixbeta==0)  ) {
 		MGt2  <- -(Z*GdL-EGdL)*rrw2
-		UU2 <- apply(MGt2,2,sumstrata,xx2$id,mid+1)
+		UU2 <- Msumstrata(MGt2,xx2$id,mid+1)
 		UU  <-  UU+UU2
 	   }
 
@@ -921,66 +1047,47 @@ IIDrecreg <- function(coxprep,x,time=NULL,cause=1,cens.code=0,death.code=2,fixbe
 	   }
 	} # ## }}}
 
-	if (!is.null(time) )  MGAiid <- apply(MGAiid,2,sumstrata,xx2$id,mid+1)
+	if (!is.null(time) )  MGAiid <- Msumstrata(MGAiid,xx2$id,mid+1)
 
 	## censoring terms for influene functions 
 	if (other & anyC) { ##  ## {{{
 		### Censoring adjustment for jumps of other type but only for KM-case 
 		### first time we see them with type2 event 
 
-		if (is.null(adm.cens)) {
-                   rrw2j <- -c(rrw2*(xx2$sign==-1))
-		   Xos <- Z*rrw2j
-		   rrsx <- cumsumstrata(rrw2j,strataCxx2,nCstrata)
-		   Xos <- apply(Xos,2,cumsumstrata,strataCxx2,nCstrata)
-
-		   if ( (!is.null(beta.iid)) | fixbeta==0) q2 <- (Xos*c(Htinf)-EHtinf*c(rrsx))
-		   if (!is.null(time))  qB2 <- rrsx*c(HBtinf) 
-		} else {
-                   lastid <- tailstrata(xx2$id,mid+1)	
-	 	   GdLast <- GdL[lastid][xx2$id+1]
-		   EGdLast <- EGdL[lastid,,drop=FALSE][xx2$id+1,,drop=FALSE]
-                        
-                   rrw2j <- -c(rrw2*(xx2$sign==-1))
-		   Xos <- Z*rrw2j
-                   rrsx <- cumsumstrata(rrw2j,strataCxx2,nCstrata)
-		   Xos <- apply(Xos,2,cumsumstrata,strataCxx2,nCstrata)
-
-		   GadmXE2 <-  apply(GdLast*Z*rrw2j,2,cumsumstrata,strataCxx2,nCstrata)
-		   EGadmRR2 <- apply(EGdLast*rrw2j,2,cumsumstrata,strataCxx2,nCstrata)
-		   qq <- (GadmXE2-EGadmRR2)-(c(GdL)*Xos-EGdL*c(rrsx))
-
-                   if ( (!is.null(beta.iid)) | fixbeta==0) q2 <- qq
-                   if (!is.null(time))  {
-		       HBlast <- HBt$res[lastid][xx2$id+1]
-	               HBadmRR2 <- cumsumstrata(HBlast*rrw2j,strataCxx2,nCstrata)
-		       qB2 <- (HBadmRR2-HBt$res*c(rrsx))
-                   }
-
-              }
-
-		sss <- headstrata(dstrata-1,ndstrata)
-		fff <- function(x) {
-		 gtstart <- x[sss]
-		 cx  <- cumsum2strata(x,S0iC2,dstrata-1,ndstrata,strataCxx2,nCstrata,gtstart)$res
-		 return(cx)
+		## Competing events from all baseline strata enter the same censoring
+		## sum, q_c(s). Each competing record adds its whole tail, which only
+		## depends on its own strata, and later jumps remove the part used up.
+		## With admin censoring the exit record at A_j takes the subject out again
+		rrw2j <- -c(rrw2)
+		censq <- function(X,E,h,tail,split=FALSE) .Call("censqR",X,E,c(h),rrw2j,tail,
+			strataCxx2,nCstrata,xx2$strata,xx2$nstrata,c(Gcxx2),split,PACKAGE="mets")
+		## tail of a competing record: up to the last record of its subject,
+		## which is at infinity, or at A_j with admin censoring
+		lastid <- tailstrata(xx2$id,mid+1)[xx2$id+1]
+		if ((!is.null(beta.iid)) | fixbeta==0)
+			q2 <- censq(Z,E,S0i,Z*(GdL[lastid]-c(GdL))-(EGdL[lastid,,drop=FALSE]-EGdL))
+		if (!is.null(time)) {
+			one <- matrix(1,length(xx2$strata),1)
+			qB2 <- censq(one,0*one,S0i2*btimexx,matrix(HBt$res[lastid]-c(HBt$res),ncol=1),split=TRUE)
 		}
+
+		## q depends on the censoring stratum and time only
+		fff <- function(x) cumsumstrata(x*S0iC2,strataCxx2,nCstrata)
 
 		### Martingale  as a function of time and for all subjects to handle strata
 		if ( (!is.null(beta.iid)) | fixbeta==0) {
 			EdLam0q2 <- apply(q2,2,fff)
 			MGc <- q2*S0iC-EdLam0q2*c(xx2$sign)*(typexx2==1)
-			MGc <- apply(MGc,2,sumstrata,xx2$id,mid+1)
+			MGc <- Msumstrata(MGc,xx2$id,mid+1)
 		}
 		if (!is.null(time) ) {
 			EBdLam0q2 <- apply(qB2,2,fff)
 			MGBc <- qB2*S0iC-EBdLam0q2*c(xx2$sign)*(typexx2==1)
-			MGBc <- apply(MGBc,2,sumstrata,xx2$id,mid+1)
+			MGBc <- Msumstrata(MGBc,xx2$id,mid+1)
 		}
 
-	} else { MGc <- 0; MGBc <- 0}   ## }}}
-
-	if (!is.null(time) & anyC) { MGAiid <- MGAiid+MGBc }  
+	} else { MGc <- 0; MGBc <- NULL }   ## }}}
+	if (efron && other && anyC) MGc <- censterm(xx2,x,q2,blocks,mid)
 
 	if ( (!is.null(beta.iid)) | fixbeta==0) {
 		Uiid <-  (UU+MGc) %*% x$ihessian
@@ -1013,8 +1120,11 @@ IIDrecreg <- function(coxprep,x,time=NULL,cause=1,cens.code=0,death.code=2,fixbe
 				UU <-  apply(HtS[i+1,]*t(Uiid),2,sum)
 				MGAiidl <- ws*MGAiid - UU
 			} else MGAiidl <- ws*MGAiid 
+			if (!is.null(MGBc)) MGAiidl <- MGAiidl + MGBc[,i+1]
 			MGAiids <- cbind(MGAiids,MGAiidl)
 		}
+		## censoring term of each subject's own stratum, for direct calls
+		if (!inherits(x,c("cifreg","recreg")) && !is.null(MGBc)) MGAiid <- MGAiid + MGBc[cbind(seq_along(wis),wis+1)]
 		colnames(MGAiids) <- paste("strata",sus,sep="")
 		names(cumhaz.time) <- paste("strata",sus,sep="")
 	} else { sus <- MGAiids <- cumhaz.time <- NULL }
@@ -1404,20 +1514,20 @@ recregIPCW <- function(formula,data=data,cause=1,cens.code=0,death.code=2,
 		E <- matrix(0, nrow(xx$X), 1)
 		E[xx$jumps+1,] <- resC$E*((resC$jumptimes<times)*1)
 		btime <- c(1 * (xx$time < times))
-		EdLam0 <- apply(E*c(S0i)*btime,2,cumsumstrata,xx$strata,xx$nstrata)
+		EdLam0 <- Mcumsumstrata(E*c(S0i)*btime,xx$strata,xx$nstrata)
 
 		mid <- max(idR)
 		MGt <- Xt*c(E[, drop = FALSE] - EdLam0 * c(xx$sign))*c(xx$weights)
-		MGtiid <- apply(MGt,2,sumstrata,xx$id,mid+1)
+		MGtiid <- Msumstrata(MGt,xx$id,mid+1)
 		augmentation <- augmentation+apply(MGtiid,2,sum)
 		###        
-		EXt  <-  apply(Xt*c(xx$sign),2,revcumsumstrata,xx$strata,xx$nstrata)
-		IEXhYtdLam0 <- apply(EXt*c(E)*S0i2*btime,2,cumsumstrata,xx$strata,xx$nstrata)
+		EXt  <-  Mrevcumsumstrata(Xt*c(xx$sign),xx$strata,xx$nstrata)
+		IEXhYtdLam0 <- Mcumsumstrata(EXt*c(E)*S0i2*btime,xx$strata,xx$nstrata)
 		U <- matrix(0,nrow(xx$X),ncol(X))
 		U[xx$jumps+1,] <- (resC$jumptimes<times)*E[xx$jumps+1]*EXt[xx$jumps+1,]/c(resC$S0)
 		MGt2 <- (U[,drop=FALSE]-IEXhYtdLam0*c(xx$sign))*c(xx$weights)
 		###
-		MGCiid2 <- apply(MGt2,2,sumstrata,xx$id,mid+1)
+		MGCiid2 <- Msumstrata(MGt2,xx$id,mid+1)
 		MGCiid2 <- MGtiid-MGCiid2
 	}  else MGCiid2 <- 0   
 	#
@@ -1442,7 +1552,7 @@ recregIPCW <- function(formula,data=data,cause=1,cens.code=0,death.code=2,
 			ploglik <- sum(weights * (Y - p)^2)
 			ihess <- pinv(hessian)
 			beta.iid <- Dlogl %*% ihess
-			beta.iid <- apply(beta.iid, 2, sumstrata, idR, max(id) + 1)
+			beta.iid <- Msumstrata(beta.iid,idR,max(id) + 1)
 			robvar <- crossprod(beta.iid)
 			val <- list(par = pp, ploglik = ploglik, gradient = gradient,
 				    hessian = hessian, ihessian = ihess, id = idR,
@@ -1510,9 +1620,9 @@ recregIPCW <- function(formula,data=data,cause=1,cens.code=0,death.code=2,
 		E <- U <- matrix(0, nrow(xx$X), ncol(X))
 		E[xx$jumps + 1, ] <- resC$E*((resC$jumptimes < times)*1)
 		btime <- c(1 * (xx$time < times))
-		EdLam0 <- apply(E*c(S0i)*btime,2,cumsumstrata,xx$strata,xx$nstrata)
+		EdLam0 <- Mcumsumstrata(E*c(S0i)*btime,xx$strata,xx$nstrata)
 		MGt <- (E[, drop = FALSE] - EdLam0 * c(xx$sign) )*c(xx$weights)
-		MGCiid <- apply(MGt, 2, sumstrata, xx$id, max(id) + 1)
+		MGCiid <- Msumstrata(MGt,xx$id,max(id) + 1)
 		#MGCiid <- MGCiid-MGCiid2
 		MGCiid <- MGCiid+MGCiid2
 	} else  MGCiid <- 0 
@@ -2231,7 +2341,7 @@ twostageREC  <-  function (margsurv,recurrent, data = parent.frame(), theta = NU
 	###
 ###        tildeL <- .Call("_mets_tildeLambda1",S01i,cumhazD,r1,rd,thetai,xx$id)
 ###	if (at.risk==1)  
-###		tildeL <- apply(tildeL*c(xr$sign),2,cumsumstrata,xr$id,mid)
+###		tildeL <- Mcumsumstrata(tildeL*c(xr$sign),xr$id,mid)
         tildeL <- .Call("_mets_tildeLambda1R",S01i,cumhazD,r1,rd,thetai+1*ghosh.lin,xr$id,xr$sign)
         tildeLast <- tildeL[lastid,]
 	Ht <- thetav*tildeL[,1]+exp(thetav*HD)
@@ -2488,8 +2598,8 @@ twostageREC  <-  function (margsurv,recurrent, data = parent.frame(), theta = NU
         if (is.numeric(se.cluster))
             se.cluster <- fast.approx(iids, se.cluster) - 1
         else se.cluster <- as.integer(factor(se.cluster, labels = seq(nseclust))) - 1
-        val$theta.iid <- apply(val$theta.iid,2,sumstrata,se.cluster, nseclust)
-        val$theta.iid.naive <- apply(val$theta.iid.naive,2,sumstrata,se.cluster, nseclust)
+        val$theta.iid <- Msumstrata(val$theta.iid,se.cluster,nseclust)
+        val$theta.iid.naive <- Msumstrata(val$theta.iid.naive,se.cluster,nseclust)
     }
     var <- robvar.theta <- var.theta <- crossprod(val$theta.iid)
     naive.var <- crossprod(val$theta.iid.naive)

@@ -39,7 +39,8 @@ Suggests:
     rmarkdown,
     targeted (>= 0.9),
     tinytest (>= 1.4.1),
-    ucminf
+    ucminf,
+    igraph
 VignetteBuilder: knitr
 ByteCompile: yes
 LinkingTo: Rcpp, RcppArmadillo (>= 0.12.8.0), mvtnorm

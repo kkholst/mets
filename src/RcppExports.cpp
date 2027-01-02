@@ -787,6 +787,7 @@ RcppExport SEXP _mets_RcppExport_registerCCallable() {
 RcppExport SEXP biprobit0(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 RcppExport SEXP biprobit2(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 RcppExport SEXP bvncdf(SEXP, SEXP, SEXP);
+RcppExport SEXP censqR(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 RcppExport SEXP claytonoakes(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 RcppExport SEXP claytonoakesbinRV(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 RcppExport SEXP clusterindexdata(SEXP, SEXP, SEXP, SEXP);
@@ -807,7 +808,7 @@ RcppExport SEXP diffstrataR(SEXP, SEXP, SEXP);
 RcppExport SEXP DLambetaR(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 RcppExport SEXP familypairindex(SEXP, SEXP, SEXP);
 RcppExport SEXP FastApprox(SEXP, SEXP, SEXP, SEXP);
-RcppExport SEXP FastCoxPLstrata(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+RcppExport SEXP FastCoxPLstrata(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 RcppExport SEXP FastCoxPLstrataAddGam(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 RcppExport SEXP FastCoxPLstrataPO(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 RcppExport SEXP FastCoxPrepStrata(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
@@ -830,6 +831,7 @@ RcppExport SEXP revcumsumidstratasumR(SEXP, SEXP, SEXP, SEXP, SEXP);
 RcppExport SEXP revcumsumR(SEXP);
 RcppExport SEXP revcumsumstrataR(SEXP, SEXP, SEXP);
 RcppExport SEXP revcumsumstratasumR(SEXP, SEXP, SEXP);
+RcppExport SEXP S0_FGRNefron(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 RcppExport SEXP sumstrataR(SEXP, SEXP, SEXP);
 RcppExport SEXP tailstrataR(SEXP, SEXP, SEXP);
 RcppExport SEXP twostageloglikebin(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
@@ -874,6 +876,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"biprobit0",                (DL_FUNC) &biprobit0,                 8},
     {"biprobit2",                (DL_FUNC) &biprobit2,                10},
     {"bvncdf",                   (DL_FUNC) &bvncdf,                    3},
+    {"censqR",                   (DL_FUNC) &censqR,                   11},
     {"claytonoakes",             (DL_FUNC) &claytonoakes,              9},
     {"claytonoakesbinRV",        (DL_FUNC) &claytonoakesbinRV,        10},
     {"clusterindexdata",         (DL_FUNC) &clusterindexdata,          4},
@@ -894,7 +897,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"DLambetaR",                (DL_FUNC) &DLambetaR,                 8},
     {"familypairindex",          (DL_FUNC) &familypairindex,           3},
     {"FastApprox",               (DL_FUNC) &FastApprox,                4},
-    {"FastCoxPLstrata",          (DL_FUNC) &FastCoxPLstrata,          11},
+    {"FastCoxPLstrata",          (DL_FUNC) &FastCoxPLstrata,          13},
     {"FastCoxPLstrataAddGam",    (DL_FUNC) &FastCoxPLstrataAddGam,    18},
     {"FastCoxPLstrataPO",        (DL_FUNC) &FastCoxPLstrataPO,        11},
     {"FastCoxPrepStrata",        (DL_FUNC) &FastCoxPrepStrata,        11},
@@ -917,6 +920,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"revcumsumR",               (DL_FUNC) &revcumsumR,                1},
     {"revcumsumstrataR",         (DL_FUNC) &revcumsumstrataR,          3},
     {"revcumsumstratasumR",      (DL_FUNC) &revcumsumstratasumR,       3},
+    {"S0_FGRNefron",             (DL_FUNC) &S0_FGRNefron,             10},
     {"sumstrataR",               (DL_FUNC) &sumstrataR,                3},
     {"tailstrataR",              (DL_FUNC) &tailstrataR,               3},
     {"twostageloglikebin",       (DL_FUNC) &twostageloglikebin,       21},
